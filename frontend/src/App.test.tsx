@@ -236,7 +236,7 @@ describe("Memory ingestion", () => {
     expect(screen.getByText(/infra.pool_size/)).toBeVisible();
     expectRequest("/api/documents/ingest", { ...metadata, service: "checkout-api", environment: "production", content: citation.quote });
 
-    click("Workspace");
+    click("Decision Guard");
     fireEvent.change(screen.getByRole("combobox", { name: "Evidence source" }), { target: { value: "prem_1" } });
     click("Submit answer");
     expect(await screen.findByText("Block")).toBeInTheDocument();

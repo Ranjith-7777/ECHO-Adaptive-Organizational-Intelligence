@@ -5,8 +5,10 @@ import { Activity, ArrowDown, ArrowRight, ArrowUpRight, ChartNoAxesCombined, Che
   ScanLine, Search, ShieldCheck, X } from "lucide-react";
 import { api } from "./api";
 import { AdaptiveIntelligence, AlertFeedback } from "./Adaptive";
-import { BrandMark, Empty, Loading, Mechanism, PageHeading, StatusPill, ThemeButton, formatDate, mechanisms } from "./Design";
+import { BrandMark, Empty, Loading, Mechanism, PageHeading, StatusPill, ThemeButton, formatDate } from "./Design";
 import { Overview } from "./Overview";
+import { DecisionTimeline, Evidence, MechanismSpectrum, RelationshipMap } from "./Visuals";
+import type { MechanismKind } from "./Visuals";
 import type { Citation, Department, EvaluateRequest, Evaluation, IngestRequest, IngestResponse, IntelligenceItem, MemoryDocument, PremiseAnswer, PremiseRevision, Profile, ReplayMetrics, Visibility } from "./types";
 
 const navigation = [
@@ -21,17 +23,6 @@ const navigation = [
 type Tab = (typeof navigation)[number]["label"];
 
 const initialDraft = "For the Atlas holiday launch, scale to 6 replicas with 25 connections per replica.";
-
-function Evidence({ citations, expanded = false }: { citations: Citation[]; expanded?: boolean }) {
-  if (!citations.length) return null;
-  return <div className="evidence-stack">
-    {citations.map((citation) => <details key={`${citation.document_id}-${citation.locator}`} className="evidence" open={expanded || undefined}>
-      <summary><FileText size={15} aria-hidden="true" /><span>Evidence</span>{citation.title}</summary>
-      <blockquote>“{citation.quote}”</blockquote>
-      <small>{[citation.department, citation.locator].filter(Boolean).join(" · ")}</small>
-    </details>)}
-  </div>;
-}
 
 function errorMessage(error: unknown, fallback: string) {
   return error instanceof Error ? error.message : fallback;
@@ -120,17 +111,23 @@ function VerificationForm({ question, sources, busy, onAnswer }: {
 
 function IntelligenceCard({ item }: { item: IntelligenceItem }) {
   const departments = [...new Set([item.source_department, ...item.citations.map((c) => c.department)].filter(Boolean))];
-  return <article className="activation">
+  return <article className={`activation tone-${item.mechanism.toLowerCase()}`}>
     <div className="activation-top">
       <Mechanism kind={item.mechanism} />
-      {item.severity && <small>{item.severity === "warning" ? "Warning" : "Review"}</small>}
+      {item.severity && <small className={`signal-severity severity-${item.severity}`}>{item.severity === "warning" ? "Warning" : "Review"}</small>}
     </div>
     <h3>{item.title}</h3>
     <p>{item.detail}</p>
-    {!!departments.length && <p><strong>Contributors</strong> {departments.join(", ")}</p>}
-    {item.target_department && <p><strong>For</strong> {item.target_department}</p>}
-    {[...(item.premise_changes ?? []), ...(item.applicability ?? [])].map((line) => <p key={line}>{line}</p>)}
-    {item.recommendation && <p><strong>Next step</strong> {item.recommendation}</p>}
+    {(!!departments.length || item.target_department) && <div className="activation-routing">
+      {!!departments.length && <span>{departments.join(", ")}</span>}
+      {item.target_department && <span>For {item.target_department}</span>}
+    </div>}
+    {!!item.premise_changes?.length && <details><summary>Changed premises</summary>
+      <ul>{item.premise_changes.map(line => <li key={line}>{line}</li>)}</ul></details>}
+    {!!item.applicability?.length && <details><summary>Applicability</summary>
+      <ul>{item.applicability.map(line => <li key={line}>{line}</li>)}</ul></details>}
+    {item.recommendation && <div className="recommendation"><ArrowRight size={15} aria-hidden="true" />
+      <p><strong>Recommended action</strong>{item.recommendation}</p></div>}
     {item.trigger_excerpt && <details>
       <summary>Current triggering evidence</summary>
       <blockquote>{item.trigger_excerpt}</blockquote>
@@ -248,11 +245,11 @@ function Workspace({ uploads, developmentDemo, recordCheck }: {
     }
   }
 
-  return <section className="view">
-    <PageHeading label="GUARD WORKSPACE" title="Decision workspace">Check a proposal against the source records and decisions you can access.</PageHeading>
+  return <section className="view guard-view">
+    <PageHeading label="DECISION GUARD" title="Decision workspace" />
     <div className="workspace-grid">
     <form className="editor-panel" onSubmit={check} noValidate>
-      <div className="section-heading"><div><h2>Proposal editor</h2><p>Define the scope and describe the change you intend to make.</p></div><FileText size={19} aria-hidden="true" /></div>
+      <div className="section-heading"><h2>Proposal editor</h2><FileText size={19} aria-hidden="true" /></div>
       {developmentDemo && <button className="secondary load-draft" type="button" disabled={loadingDraft || pending !== null}
         onClick={() => void loadDemoProposal()}>{loadingDraft ? "Loading proposal…" : "Load shared demo proposal"}</button>}
       <div className="field-grid">
@@ -274,7 +271,7 @@ function Workspace({ uploads, developmentDemo, recordCheck }: {
         {checkedUploadCount !== uploads.length && <p role="status">Memory has changed since this verdict. Check again to evaluate against the latest uploads.</p>}
         <div className={`verdict-card verdict-${evaluation.verdict.toLowerCase()}`}>
           <p>{evaluation.summary}</p>
-          {evaluation.checks.map((check) => <div className="equation" key={check.family}>
+          {evaluation.checks.map((check) => <div className={`equation equation-${check.passed == null ? "pending" : check.passed ? "pass" : "fail"}`} key={check.family}>
             <span>{check.expression}</span><strong>{check.observed}</strong>{check.threshold && <em>limit {check.threshold}</em>}
             <span>{check.passed == null ? "Pending evidence" : check.passed ? "Passed" : "Failed"}</span>
           </div>)}
@@ -348,17 +345,17 @@ function Ask() {
     catch (err) { setError(errorMessage(err, "Could not ask ECHO.")); }
     finally { setBusy(false); setSubmitted(""); }
   }
-  return <section className="view">
-    <PageHeading label="CITED ANSWERS" title="Ask ECHO">Ask about past decisions, known constraints, and the documents behind them.</PageHeading>
+  return <section className="view ask-view">
+    <PageHeading label="ORGANIZATIONAL KNOWLEDGE" title="Ask ECHO" />
     <div className="surface chat-shell">
-      <div className="section-heading chat-heading"><div><h2>Conversation</h2><p>Answers use the sources visible to your account.</p></div>
+      <div className="section-heading chat-heading"><div><h2>Conversation</h2><p>Grounded in the sources you can access</p></div>
         {history.length > 0 && <button type="button" className="secondary" disabled={busy} onClick={() => { setHistory([]); setConversation([]); setQuestion(""); setError(""); }}>New conversation</button>}
       </div>
       <div className="chat-transcript" ref={transcript} aria-live="polite">
-        {!conversation.length && !busy && <><Empty title="What would you like to know?" />
+        {!conversation.length && !busy && <div className="chat-start"><BrandMark /><h3>What would you like to know?</h3>
           <div className="suggestions" aria-label="Suggested questions">{[
             "Why did checkout scaling fail in Orion?", "What evidence supports the migration decision?", "Which requirements apply before a regional rollout?",
-          ].map(item => <button className="secondary" key={item} onClick={() => { setQuestion(item); void submit(item); }}><MessageSquare size={15} aria-hidden="true" />{item}<ArrowUpRight size={14} aria-hidden="true" /></button>)}</div></>}
+          ].map(item => <button className="secondary" key={item} onClick={() => { setQuestion(item); void submit(item); }}><MessageSquare size={15} aria-hidden="true" />{item}<ArrowUpRight size={14} aria-hidden="true" /></button>)}</div></div>}
         {conversation.map(({ question: prompt, result }, index) => <div className="chat-turn" key={index}>
           <p className="chat-question">{prompt}</p>
           <article className="answer"><BrandMark /><div>
@@ -596,11 +593,22 @@ function AdaptionReplayPanel() {
   </section>;
 }
 
-function Replay({ metrics, setMetrics, openAdaptive }: {
+function Replay({ metrics, setMetrics, openAdaptive, openMemory, profile }: {
   metrics: ReplayMetrics | null; setMetrics: (value: ReplayMetrics | null) => void; openAdaptive: () => void;
+  openMemory: () => void; profile?: Profile;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [history, setHistory] = useState<MemoryDocument[]>();
+  const [historyError, setHistoryError] = useState(false);
+  useEffect(() => {
+    if (!profile) return;
+    let current = true;
+    Promise.all([api.documents("personal"), api.documents("department"), api.documents("organization")])
+      .then(lists => { if (current) setHistory([...new Map(lists.flat().map(doc => [doc.id, doc])).values()]); })
+      .catch(() => { if (current) setHistoryError(true); });
+    return () => { current = false; };
+  }, [profile]);
   async function run() {
     setBusy(true);
     setMetrics(null);
@@ -612,12 +620,15 @@ function Replay({ metrics, setMetrics, openAdaptive }: {
   const percentages = useMemo(() => metrics ? [{ label: "Precision", value: metrics.precision }, { label: "Recall", value: metrics.recall },
     { label: "F1", value: metrics.f1 }, { label: "Verdict accuracy", value: metrics.verdict_accuracy }] : [], [metrics]);
   const percent = (value?: number | null) => value == null ? "—" : `${(value * 100).toFixed(1)}%`;
-  return <section className="view">
+  return <section className="view replay-view">
     <PageHeading label="DETERMINISTIC BENCHMARK" title="Replay and evaluation"
       actions={<button className="primary" onClick={run} disabled={busy}><Activity size={16} aria-hidden="true" />{busy ? "Replaying…" : "Run replay"}</button>}>
       Measure Guard and the five mechanisms on versioned scenarios in isolated memory.
     </PageHeading>
-    <div className="surface dashboard-panel">
+    <div className="replay-grid">
+    <div className="surface dashboard-panel replay-results">
+    <div className="section-heading"><div><h2>Benchmark results</h2>
+      {metrics && <p>Run on {formatDate(metrics.evaluated_at)}</p>}</div></div>
     {error && <p className="error" role="alert">{error}</p>}
     {metrics ? <>
       <div className="metric-grid">{percentages.map((metric) => <div className="metric" key={metric.label}><span>{metric.label}</span><strong>{percent(metric.value)}</strong></div>)}</div>
@@ -629,13 +640,21 @@ function Replay({ metrics, setMetrics, openAdaptive }: {
           <meter aria-label={kind + " F1"} min={0} max={1} value={row.f1 ?? 0} /><small>Precision {percent(row.precision)} · Recall {percent(row.recall)} · F1 {percent(row.f1)}</small>
         </li>)}</ul>
       </details>}
+      <details className="metric-detail"><summary>Compare expected and observed outcomes ({metrics.cases.length})</summary>
       <div className="case-table"><div className="table-row table-head"><span>Case</span><span>Expected alert or warning</span><span>Output</span><span>Result</span></div>
         {metrics.cases.map((item) => <div className="table-row" key={item.id}>
           <strong>{item.id.replaceAll("_", " ")}</strong><span>{item.expected_mechanisms?.join(", ") || (item.expected_warning ? "Yes" : "No")}</span>
           <span>{item.verdict && <StatusPill verdict={item.verdict} />}{item.mechanisms?.length ? ` ${item.mechanisms.join(", ")}` : ""}</span>
           <span className={item.correct ? "correct" : "incorrect"}>{item.correct ? "Matched" : "Mismatch"}</span>
-        </div>)}</div>
+        </div>)}</div></details>
     </> : busy ? <Loading label="Executing the isolated scenarios…" /> : <Empty title="Replay is ready">Run the benchmark to see actual outcomes and the cases behind each metric.</Empty>}
+    </div>
+    {profile && <section className="surface dashboard-panel replay-history">
+      <div className="section-heading"><div><h2>Decision timeline</h2><p>By source document date</p></div></div>
+      {historyError ? <Empty title="Decision history unavailable" /> : history
+        ? <DecisionTimeline documents={history} limit={6} /> : <Loading label="Loading decision history…" />}
+      <button className="text-button" onClick={openMemory}>Browse Memory <ArrowRight size={14} aria-hidden="true" /></button>
+    </section>}
     </div>
     <div className="surface dashboard-panel"><AdaptionReplayPanel />
       <button className="secondary" onClick={openAdaptive}>Open Adaptive Intelligence <ArrowRight size={15} aria-hidden="true" /></button>
@@ -704,13 +723,6 @@ function MemoryLibrary({ profile, revision }: { profile: Profile; revision: numb
     {busy && <Loading label="Loading documents…" />}
     {error && <p className="error" role="alert">{error}</p>}
     {!busy && !error && !visible.length && <Empty title={documents.length ? "No sources match your filters" : "No accessible documents in this view"} />}
-    {!busy && visible.length > 0 && <ul className="memory-list">{visible.map((doc) => <li key={doc.id}>
-      <button type="button" className="source-row" aria-expanded={opened?.id === doc.id} onClick={() => void open(doc.id)}>
-        <span className="source-icon"><FileText size={17} aria-hidden="true" /></span><span><strong>{doc.title}</strong>
-          <small>{doc.team} · {doc.doc_type} · {doc.visibility.toLowerCase()}{doc.owner_user_id === profile.id ? " · Owned by you" : ""}</small></span>
-        <small className="source-date">{formatDate(doc.uploaded_at)}</small><ChevronRight size={15} aria-hidden="true" />
-      </button>
-    </li>)}</ul>}
     {detailBusy && <Loading label="Opening document…" />}
     {opened && <article ref={detail} tabIndex={-1} className="source-preview" aria-label="Document preview"><div className="section-heading">
       <div><p className="eyebrow">SOURCE PREVIEW</p><h3>{opened.title}</h3></div>
@@ -723,6 +735,14 @@ function MemoryLibrary({ profile, revision }: { profile: Profile; revision: numb
             <div key={key}><dt>{key}</dt><dd>{value}</dd></div>)}
       </dl>
       <pre className="source-text">{opened.content}</pre></article>}
+    {!busy && visible.length > 0 && <ul className="memory-list document-cards">{visible.map(doc => <li key={doc.id}>
+      <button type="button" className="document-card" aria-expanded={opened?.id === doc.id} onClick={() => void open(doc.id)}>
+        <span className="document-card-top"><span className="source-icon"><FileText size={17} aria-hidden="true" /></span>
+          <span className="tag">{doc.doc_type}</span><ChevronRight size={15} aria-hidden="true" /></span>
+        <strong>{doc.title}</strong><small>{doc.team} · {doc.visibility.toLowerCase()}{doc.owner_user_id === profile.id ? " · Yours" : ""}</small>
+        <small className="source-date">{formatDate(doc.uploaded_at)}</small>
+      </button>
+    </li>)}</ul>}
     <RelationshipExplorer revision={revision} />
   </section>;
 }
@@ -750,7 +770,7 @@ function RelationshipExplorer({ revision }: { revision: number }) {
     {issue && <p role="alert" className="error">{issue}</p>}
     {open && !data && !issue && <p role="status">Loading authorized relationships…</p>}
     {data && <>
-      <h3>Dependency graph</h3>
+      <RelationshipMap data={data} />
       {!!data.butterfly_paths.length && <label className="inline-filter">Highlight Butterfly path <select value={path} onChange={(event) => setPath(event.target.value)}>
         <option value="">Show all paths</option>
         {data.butterfly_paths.map((nodes, index) => <option key={index} value={index}>{nodes.join(" → ")}</option>)}
@@ -832,9 +852,8 @@ function OrganizationOverview() {
   </section>;
 }
 
-function Intelligence() {
+function Intelligence({ filter, setFilter }: { filter: MechanismKind | "All"; setFilter: (kind: MechanismKind | "All") => void }) {
   const [findings, setFindings] = useState<IntelligenceItem[]>([]);
-  const [filter, setFilter] = useState<IntelligenceItem["mechanism"] | "All">("All");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [revision, setRevision] = useState(0);
@@ -848,16 +867,17 @@ function Intelligence() {
     return () => { current = false; };
   }, [revision]);
   const filtered = findings.filter(item => filter === "All" || item.mechanism === filter);
-  return <section className="view">
+  return <section className="view intelligence-view">
     <PageHeading label="EVIDENCE-BACKED SIGNALS" title="Intelligence"
       actions={<button className="secondary" onClick={() => setRevision(n => n + 1)} disabled={loading}>Refresh feed</button>}>
-      Review findings visible to your account, with the source records and recommendations behind each one.
+      Visible findings, grouped by mechanism.
     </PageHeading>
-    <div className="filter-list" aria-label="Filter by mechanism">
-      <button type="button" className="secondary" aria-pressed={filter === "All"} onClick={() => setFilter("All")}>All findings</button>
-      {(Object.keys(mechanisms) as IntelligenceItem["mechanism"][]).map(kind =>
-        <button type="button" className="secondary" key={kind} aria-pressed={filter === kind} onClick={() => setFilter(kind)}><Mechanism kind={kind} /></button>)}
-    </div>
+    <section className="surface dashboard-panel intelligence-summary" aria-label="Filter by mechanism">
+      <div className="section-heading"><div><h2>Signal distribution</h2>
+        {!loading && !error && <p>{findings.length} visible · {filtered.length} shown</p>}</div>
+        <button type="button" className="secondary" aria-pressed={filter === "All"} onClick={() => setFilter("All")}>All findings</button></div>
+      <MechanismSpectrum findings={loading || error ? undefined : findings} active={filter} onSelect={setFilter} />
+    </section>
     {loading && <Loading label="Loading authorized findings…" />}
     {error && <p role="alert" className="error">{error}</p>}
     {!loading && !error && (filtered.length ? <div className="activation-list intelligence-grid">{filtered.map(item => <IntelligenceCard key={item.id} item={item} />)}</div>
@@ -875,6 +895,7 @@ export default function App({ profile, onLogout }: { profile?: Profile; onLogout
   const [uploads, setUploads] = useState<IngestResponse[]>([]);
   const [checks, setChecks] = useState<Evaluation[]>([]);
   const [replay, setReplay] = useState<ReplayMetrics | null>(null);
+  const [mechanismFilter, setMechanismFilter] = useState<MechanismKind | "All">("All");
   const [logoutError, setLogoutError] = useState("");
   const [collapsed, setCollapsed] = useState(false);
   const [drawer, setDrawer] = useState(false);
@@ -910,6 +931,7 @@ export default function App({ profile, onLogout }: { profile?: Profile; onLogout
     window.requestAnimationFrame(() => menuButton.current?.focus());
   }
   function navigate(next: Tab) {
+    if (next === "Intelligence") setMechanismFilter("All");
     setTab(next);
     setDrawer(false);
     if (profile) {
@@ -937,9 +959,10 @@ export default function App({ profile, onLogout }: { profile?: Profile; onLogout
       <nav aria-label="Primary navigation">
         {navigation.map(({ label, icon: Icon }, i) => <div key={label} className="nav-group-item">
           {(i === 0 || i === 5) && <p className="nav-label rail-label">{i === 0 ? "WORKSPACE" : "EVALUATION"}</p>}
-          <button ref={i === 0 ? firstNavigation : undefined} className={tab === label ? "active" : ""} aria-label={label} title={label}
+          <button ref={i === 0 ? firstNavigation : undefined} className={tab === label ? "active" : ""}
+            aria-label={label === "Workspace" ? "Decision Guard" : label} title={label === "Workspace" ? "Decision Guard" : label}
             aria-current={tab === label ? "page" : undefined} onClick={() => navigate(label)}>
-            <Icon size={17} aria-hidden="true" /><span className="rail-label">{label}</span>
+            <Icon size={17} aria-hidden="true" /><span className="rail-label">{label === "Workspace" ? "Decision Guard" : label}</span>
           </button>
         </div>)}
       </nav>
@@ -953,7 +976,7 @@ export default function App({ profile, onLogout }: { profile?: Profile; onLogout
         <button ref={menuButton} type="button" className="icon-button mobile-menu" aria-label="Open navigation" aria-controls="echo-navigation"
           aria-expanded={drawer} onClick={() => setDrawer(true)}><Menu size={21} aria-hidden="true" /></button>
         <span className="breadcrumb-org">{profile?.organization_name.split(" · ")[0] ?? "ECHO"}</span>
-        <ChevronRight className="breadcrumb-chevron" size={14} aria-hidden="true" /><strong>{tab}</strong>
+        <ChevronRight className="breadcrumb-chevron" size={14} aria-hidden="true" /><strong>{tab === "Workspace" ? "Decision Guard" : tab}</strong>
       </div><div className="topbar-actions"><ThemeButton />
       {profile && <div className="account">
         {profile.avatar_url ? <img src={profile.avatar_url} alt="" referrerPolicy="no-referrer" /> : <span className="account-initial" aria-hidden="true">{profile.display_name[0]}</span>}
@@ -962,7 +985,8 @@ export default function App({ profile, onLogout }: { profile?: Profile; onLogout
       </div>}</div></header>
       <main ref={content} id="main-content" tabIndex={-1} className="main-content">
         {logoutError && <p className="error" role="alert">{logoutError}</p>}
-        {tab === "Overview" && <Overview profile={profile} revision={uploads.length} checks={checks} replay={replay} navigate={navigate}>
+        {tab === "Overview" && <Overview profile={profile} revision={uploads.length} checks={checks} replay={replay} navigate={navigate}
+          openMechanism={kind => { navigate("Intelligence"); setMechanismFilter(kind); }}>
           {profile && <div className="workspace-overviews"><OrganizationOverview /><AIStatus /></div>}
         </Overview>}
         <div hidden={tab !== "Workspace"}><Workspace uploads={uploads} developmentDemo={profile?.mode === "department_demo"} recordCheck={recordCheck} /></div>
@@ -971,10 +995,11 @@ export default function App({ profile, onLogout }: { profile?: Profile; onLogout
           setUploads(previous => [result, ...previous]);
           setToast(`Added to Memory: ${result.document.title}`);
         }} /></div>
-        {tab === "Intelligence" && <Intelligence />}
-        {tab === "Replay" && <Replay metrics={replay} setMetrics={setReplay} openAdaptive={() => navigate("Adaptive Intelligence")} />}
+        {tab === "Intelligence" && <Intelligence filter={mechanismFilter} setFilter={setMechanismFilter} />}
+        {tab === "Replay" && <Replay metrics={replay} setMetrics={setReplay} profile={profile}
+          openMemory={() => navigate("Memory")} openAdaptive={() => navigate("Adaptive Intelligence")} />}
         {tab === "Adaptive Intelligence" && <section className="view">
-          <PageHeading label="EXPERIMENTS & HUMAN REVIEW" title="Adaptive Intelligence">Review recorded extraction benchmarks, approved learning evidence, and shadow-mode observations.</PageHeading>
+          <PageHeading label="EXPERIMENTS & HUMAN REVIEW" title="Adaptive Intelligence" />
           <AdaptiveIntelligence standalone />
         </section>}
       </main>

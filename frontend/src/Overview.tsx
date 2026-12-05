@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
-import { Activity, ArrowRight, FileText, GitFork, Radio, RefreshCw } from "lucide-react";
+import { Activity, ArrowRight, FileText, GitFork, Layers3, MessageSquare, Radio, RefreshCw, ShieldCheck } from "lucide-react";
 import { api } from "./api";
 import { Empty, Loading, Mechanism, StatusPill, formatDate, percent } from "./Design";
+import { MechanismSpectrum, RelationshipMap } from "./Visuals";
+import type { MechanismKind } from "./Visuals";
 import type { Evaluation, MemoryDocument, Profile, ReplayMetrics } from "./types";
 
 interface Snapshot {
@@ -14,9 +16,10 @@ interface Snapshot {
   failures: number;
 }
 
-export function Overview({ profile, revision, checks, replay, navigate, children }: {
+export function Overview({ profile, revision, checks, replay, navigate, openMechanism, children }: {
   profile?: Profile; revision: number; checks: Evaluation[]; replay: ReplayMetrics | null;
-  navigate: (tab: "Workspace" | "Memory" | "Intelligence" | "Replay" | "Adaptive Intelligence") => void;
+  navigate: (tab: "Workspace" | "Memory" | "Ask ECHO" | "Intelligence" | "Replay" | "Adaptive Intelligence") => void;
+  openMechanism: (kind: MechanismKind) => void;
   children?: ReactNode;
 }) {
   const [snapshot, setSnapshot] = useState<Snapshot>();
@@ -49,72 +52,82 @@ export function Overview({ profile, revision, checks, replay, navigate, children
   snapshot?.sources?.forEach(doc => counts.set(doc.team, (counts.get(doc.team) ?? 0) + 1));
   const departmentRows = [...counts].sort((a, b) => b[1] - a[1]);
   const max = Math.max(1, ...counts.values());
-  const decisions = snapshot?.sources?.filter(doc => doc.doc_type === "decision" || doc.doc_type === "proposal")
-    .sort((a, b) => (b.doc_date ?? "").localeCompare(a.doc_date ?? "")).slice(0, 4);
-  const findings = snapshot?.findings?.slice(0, 4);
-  const relations = snapshot?.relationships?.edges ?? [];
+  const events = [
+    ...(snapshot?.sources ?? []).filter(doc => doc.uploaded_at).map(doc => ({
+      id: `doc-${doc.id}`, title: doc.title, department: doc.team, date: doc.uploaded_at,
+      action: () => navigate("Memory"), mechanism: undefined,
+    })),
+    ...(snapshot?.findings ?? []).filter(item => item.created_at).map(item => ({
+      id: `signal-${item.id}`, title: item.title, department: item.source_department, date: item.created_at,
+      action: () => openMechanism(item.mechanism), mechanism: item.mechanism,
+    })),
+  ].sort((a, b) => (b.date ?? "").localeCompare(a.date ?? "")).slice(0, 5);
   const benchmark = snapshot?.benchmark && Object.values(snapshot.benchmark.arms)[0];
   const latestCheck = checks[0];
   return <div className="overview view">
-    <section className="overview-hero" aria-labelledby="overview-title">
-      <div className="hero-main">
-        <p className="eyebrow"><span className="signal-dot" /> ORGANIZATIONAL INTELLIGENCE</p>
+    <section className="briefing-head" aria-labelledby="overview-title">
+      <div>
+        <p className="briefing-context"><span className="signal-dot" />{profile?.department_name ?? "Workspace"}</p>
         <h1 id="overview-title">Organization overview</h1>
-        <p className="lede">Review what your teams know, where decisions overlap, and which evidence needs a closer look.</p>
-        <div className="heading-actions"><button className="primary" onClick={() => navigate("Workspace")}>Open workspace <ArrowRight size={16} aria-hidden="true" /></button>
-          <button className="secondary" onClick={() => navigate("Memory")}>Browse memory</button></div>
+        <p className="briefing-person">{profile?.display_name ? `Signed in as ${profile.display_name}` : "Explore the knowledge you can access."}</p>
       </div>
-      <div className="hero-context">
-        <span className="hero-icon"><GitFork size={24} aria-hidden="true" /></span>
-        <div><strong>{profile?.organization_name.split(" · ")[0] ?? "ECHO"}</strong><small>{profile?.department_name ?? "Organizational memory"}</small></div>
-        {profile && <button className="icon-button" aria-label="Refresh overview" title="Refresh overview" disabled={loading} onClick={() => setRefresh(v => v + 1)}>
-          <RefreshCw size={16} aria-hidden="true" /></button>}
+      <div className="heading-actions">
+        <button className="primary" onClick={() => navigate("Workspace")}><ShieldCheck size={16} aria-hidden="true" />Check a proposal</button>
+        <button className="secondary" onClick={() => navigate("Ask ECHO")}><MessageSquare size={16} aria-hidden="true" />Ask ECHO</button>
+        {profile && <button className="icon-button refresh-view" aria-label="Refresh overview" title="Refresh overview" disabled={loading}
+          onClick={() => setRefresh(value => value + 1)}><RefreshCw size={16} aria-hidden="true" /></button>}
       </div>
     </section>
-    {loading && <Loading label="Loading authorized overview…" />}
-    {!!snapshot?.failures && <p className="error inline-message" role="alert">Some overview data could not load. Available sections are shown below.</p>}
-    <div className="overview-kpis">
+    {!!snapshot?.failures && <p className="error" role="alert">Some workspace data could not load.</p>}
+    <div className="overview-kpis" aria-busy={loading}>
       {[
-        { name: "Source documents", value: snapshot?.sources?.length, detail: "Visible to this account", icon: FileText },
-        { name: "Intelligence findings", value: snapshot?.findings?.length, detail: "Authorized alert feed", icon: Radio },
-        { name: "Decision links", value: snapshot?.relationships?.edges.length, detail: "Returned by Memory", icon: GitFork },
-        { name: "Guard checks", value: checks.length, detail: "This browser session", icon: Activity },
-      ].map(({ name, value, detail, icon: Icon }) => <article className="kpi" key={name}>
-        <div><span>{name}</span><Icon size={16} aria-hidden="true" /></div><strong>{value ?? "—"}</strong><small>{detail}</small>
+        { name: "Sources", value: snapshot?.sources?.length, detail: "Visible documents", icon: FileText, tone: "blue" },
+        { name: "Findings", value: snapshot?.findings?.length, detail: "Visible intelligence", icon: Radio, tone: "violet" },
+        { name: "Dependencies", value: snapshot?.relationships?.edges.length, detail: "Documented decision links", icon: GitFork, tone: "green" },
+        { name: "Guard checks", value: checks.length, detail: "This browser session", icon: Activity, tone: "warning" },
+      ].map(({ name, value, detail, icon: Icon, tone }) => <article className={`kpi kpi-${tone}`} key={name}>
+        <div><span className="kpi-icon"><Icon size={16} aria-hidden="true" /></span><span>{name}</span></div>
+        {value == null && loading ? <span className="kpi-skeleton skeleton" aria-hidden="true" /> : <strong>{value ?? "—"}</strong>}
+        <small>{detail}</small>
       </article>)}
     </div>
-    <div className="overview-grid">
-      <section className="surface dashboard-panel">
-        <div className="section-heading"><div><h2>Recent intelligence</h2><p>Findings returned for this identity</p></div>
-          <button className="text-button" onClick={() => navigate("Intelligence")}>View feed <ArrowRight size={15} aria-hidden="true" /></button></div>
-        {findings?.length ? <ul className="dashboard-list">{findings.map(item => <li key={item.id}>
-          <div><Mechanism kind={item.mechanism} /><h3>{item.title}</h3><small>{[item.source_department, formatDate(item.created_at)].filter(Boolean).join(" · ")}</small></div>
-        </li>)}</ul> : !loading && <Empty title={findings ? "No visible findings" : "Findings unavailable"} />}
+    <div className="briefing-grid">
+      <section className="surface dashboard-panel map-panel">
+        <div className="section-heading"><div><h2>Memory map</h2><p>Trace a decision back to its source.</p></div>
+          <button className="text-button" onClick={() => navigate("Memory")}>Open Memory <ArrowRight size={14} aria-hidden="true" /></button></div>
+        {snapshot?.relationships ? <RelationshipMap data={snapshot.relationships} /> : loading
+          ? <Loading label="Loading relationships…" /> : <Empty title="Relationships unavailable" />}
       </section>
-      <section className="surface dashboard-panel">
-        <div className="section-heading"><div><h2>Department activity</h2><p>Visible source documents by department</p></div></div>
-        {snapshot?.sources && departmentRows.length ? <ul className="department-bars">{departmentRows.map(([name, count]) => <li key={name}>
-          <span>{name}</span><strong>{count}</strong><meter aria-label={`${name} visible documents`} min={0} max={max} value={count} />
-        </li>)}</ul> : !loading && <Empty title="No department source counts available" />}
+      <section className="surface dashboard-panel knowledge-panel">
+        <div className="section-heading"><div><h2>Department knowledge</h2><p>Visible documents by department</p></div><Layers3 size={18} aria-hidden="true" /></div>
+        {snapshot?.sources?.length && departmentRows.length ? <ul className="department-bars">
+          {departmentRows.map(([name, count]) => <li key={name} className={name === profile?.department_name ? "current-department" : ""}>
+            <span>{name}</span><strong>{count}</strong><meter aria-label={`${name} visible documents`} min={0} max={max} value={count} />
+          </li>)}
+        </ul> : loading ? <Loading label="Loading department counts…" /> : <Empty title={snapshot?.sources ? "No visible sources yet" : "Department counts unavailable"} />}
       </section>
-      <section className="surface dashboard-panel">
-        <div className="section-heading"><div><h2>Decisions and relationships</h2><p>Recent visible records and documented links</p></div>
-          <button className="text-button" onClick={() => navigate("Memory")}>Open memory <ArrowRight size={15} aria-hidden="true" /></button></div>
-        {!!decisions?.length && <ul className="dashboard-list compact">{decisions.map(doc => <li key={doc.id}>
-          <div><h3>{doc.title}</h3><small>{doc.doc_type} · {doc.team} · {formatDate(doc.doc_date)}</small></div>
-        </li>)}</ul>}
-        {!!relations.length && <ul className="dashboard-list compact">{relations.slice(0, 2).map(edge => <li key={edge.source + edge.target + edge.citation.locator}>
-          <GitFork size={16} aria-hidden="true" /><div><h3>{edge.source_label} → {edge.target_label}</h3><small>{edge.citation.title}</small></div>
-        </li>)}</ul>}
-        {!decisions?.length && !relations.length && !loading && <Empty title="No visible decisions or links" />}
+      <section className="surface dashboard-panel signals-panel">
+        <div className="section-heading"><div><h2>Intelligence signals</h2><p>Open a mechanism to inspect its findings.</p></div>
+          <button className="text-button" onClick={() => navigate("Intelligence")}>View feed <ArrowRight size={14} aria-hidden="true" /></button></div>
+        <MechanismSpectrum findings={snapshot?.findings} onSelect={openMechanism} />
       </section>
-      <section className="surface dashboard-panel">
-        <div className="section-heading"><div><h2>Guard & evaluation</h2><p>Session activity and benchmark results</p></div></div>
-        <div className="overview-result"><div><small>Latest Guard check · this session</small>{latestCheck ? <p>{latestCheck.summary}</p> : <p>No proposals checked yet.</p>}</div>
+      <section className="surface dashboard-panel activity-panel">
+        <div className="section-heading"><div><h2>Recent activity</h2><p>Visible uploads and findings</p></div><Activity size={18} aria-hidden="true" /></div>
+        {events.length ? <ul className="activity-feed">{events.map(event => <li key={event.id}>
+          <button type="button" onClick={event.action}>
+            <span className="activity-icon">{event.mechanism ? <Radio size={15} aria-hidden="true" /> : <FileText size={15} aria-hidden="true" />}</span>
+            <span><strong>{event.title}</strong><small>{[event.department, formatDate(event.date)].filter(Boolean).join(" · ")}</small></span>
+            {event.mechanism && <Mechanism kind={event.mechanism} />}
+          </button>
+        </li>)}</ul> : loading ? <Loading label="Loading workspace activity…" /> : <Empty title="No recent visible activity" />}
+      </section>
+      <section className="surface dashboard-panel evaluations-panel">
+        <div className="section-heading"><h2>Checks and benchmarks</h2><ShieldCheck size={18} aria-hidden="true" /></div>
+        <div className="overview-result"><div><small>Latest Guard check · this session</small><p>{latestCheck?.summary ?? "No proposals checked yet."}</p></div>
           {latestCheck && <StatusPill verdict={latestCheck.verdict} />}</div>
-        <div className="overview-result"><div><small>Deterministic Replay · current session</small><p>{replay ? `${replay.total} scenarios · ${percent(replay.f1)} warning F1` : "Run Replay to load the deterministic benchmark."}</p></div>
+        <div className="overview-result"><div><small>Deterministic Replay · current session</small><p>{replay ? `${replay.total} cases · ${percent(replay.f1)} warning F1` : "No replay run yet."}</p></div>
           <button className="text-button" onClick={() => navigate("Replay")}>Replay <ArrowRight size={14} aria-hidden="true" /></button></div>
-        <div className="overview-result"><div><small>Recorded · experimental</small><p>{benchmark ? `${snapshot?.benchmark?.cases} cases · ${percent(benchmark.critical_evidence.f1)} evidence F1` : "No independent result available."}</p></div>
+        <div className="overview-result"><div><small>Recorded independent evaluation</small><p>{benchmark ? `${snapshot?.benchmark?.cases} cases · ${percent(benchmark.critical_evidence.f1)} evidence F1` : "No result available."}</p></div>
           <button className="text-button" onClick={() => navigate("Adaptive Intelligence")}>Evaluation <ArrowRight size={14} aria-hidden="true" /></button></div>
       </section>
     </div>

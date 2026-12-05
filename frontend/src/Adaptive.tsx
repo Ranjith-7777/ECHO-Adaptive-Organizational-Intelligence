@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { api } from "./api";
 import { ShadowObservations } from "./Shadow";
 import { Empty, Loading, percent } from "./Design";
+import { FeedbackFlow } from "./Visuals";
 import type { AdaptiveDashboard, FeedbackKind, FeedbackQueue, IntelligenceItem } from "./types";
 
 const kinds: Record<FeedbackKind, string> = {
@@ -105,6 +106,12 @@ export function AdaptiveIntelligence({ standalone = false }: { standalone?: bool
   }
   const benchmark = data?.benchmark;
   const arms = Object.entries(benchmark?.arms ?? {});
+  const comparison = benchmark?.development_reference ? [
+    ["Evidence precision", benchmark.development_reference.critical_evidence.precision, arms[0]?.[1].critical_evidence.precision],
+    ["Evidence recall", benchmark.development_reference.critical_evidence.recall, arms[0]?.[1].critical_evidence.recall],
+    ["Evidence F1", benchmark.development_reference.critical_evidence.f1, arms[0]?.[1].critical_evidence.f1],
+    ["Grounded premise F1", benchmark.development_reference.canonical_premise.f1, arms[0]?.[1].canonical_premise.f1],
+  ] as const : [];
   const latencyScale = Math.max(1, ...arms.map(([, arm]) => arm.median_latency_ms ?? 0));
   const metrics = [
     { name: "Evidence precision", value: (arm: (typeof arms)[number][1]) => arm.critical_evidence.precision },
@@ -118,7 +125,7 @@ export function AdaptiveIntelligence({ standalone = false }: { standalone?: bool
     { name: "Median latency (lower is better)", value: (arm: (typeof arms)[number][1]) => arm.median_latency_ms, latency: true },
   ];
   const panel = <>
-    <div className="section-heading"><div><h2>Evaluation and review</h2><p>Frozen benchmarks and authorized learning activity.</p></div>
+    <div className="section-heading"><h2>Evaluation and review</h2>
       <button className="secondary" onClick={() => void load()} disabled={busy}>{busy ? "Loading…" : "Refresh"}</button></div>
     {error && <p role="alert" className="error">{error}</p>}
     {busy && !data && <Loading label="Loading evaluation and review data…" />}
@@ -129,8 +136,19 @@ export function AdaptiveIntelligence({ standalone = false }: { standalone?: bool
           {benchmark?.frozen_candidate_sha256 && <span>Frozen candidate <code>{benchmark.frozen_candidate_sha256.slice(0, 12)}</code></span>}</article>
         <article><small>AutoScientist training</small><strong>Pending approval</strong><span>Requires a provider quote and explicit spend authorization.</span></article>
       </div>
-      {benchmark && <div aria-label="Independent extraction comparison">
-        <div className="section-heading"><div><h3>Experimental independent evaluation</h3><p>{benchmark.model} · {benchmark.cases} recorded cases</p></div><span className="tag">Offline result</span></div>
+      {benchmark && <section className="surface analysis-panel" aria-label="Independent extraction comparison">
+        <div className="section-heading"><div><h3>Independent extraction</h3><p>{benchmark.model} · {benchmark.cases} recorded cases</p></div><span className="tag">Experimental</span></div>
+        {!!comparison.length && <>
+          <div className="comparison-legend"><span>Development</span><span>Independent</span></div>
+          <div className="score-comparison">{comparison.map(([label, development, independent]) => <div className="comparison-row" key={label}>
+            <h4>{label}</h4>
+            {([["Development", development], ["Independent", independent]] as const).map(([split, value]) => <div className={`comparison-track ${split.toLowerCase()}`} key={split}>
+              {value != null ? <meter min={0} max={1} value={value} aria-label={`${label} · ${split}`} /> : <span aria-label={`${label} · ${split} unavailable`} />}
+              <strong>{percent(value)}</strong>
+            </div>)}
+          </div>)}</div>
+        </>}
+        <details className="metric-detail" open={!comparison.length || undefined}><summary>Extraction metrics and decoding</summary>
         <p className="muted">{benchmark.decoding}</p>
         <div className="analysis-metrics">{metrics.map(metric => <div className="adaptive-metric" key={metric.name}>
           <h4>{metric.name}</h4>
@@ -141,19 +159,7 @@ export function AdaptiveIntelligence({ standalone = false }: { standalone?: bool
               <meter min={0} max={metric.latency ? latencyScale : 1} value={value ?? 0} aria-label={metric.name + ", " + arm.name} />
               <strong>{display}</strong></div>;
           })}
-        </div>)}</div>
-        {benchmark.development_reference && <div className="adaption-table"><table>
-          <caption>Development and independent evaluation · frozen no-example candidate</caption>
-          <thead><tr><th scope="col">Metric</th><th scope="col">Development</th><th scope="col">Independent</th></tr></thead>
-          <tbody>{[
-            { label: "Evidence precision", key: "precision" },
-            { label: "Evidence recall", key: "recall" },
-            { label: "Evidence F1", key: "f1" },
-          ].map(({ label, key }) => <tr key={key}><th scope="row">{label}</th>
-            <td>{percent(benchmark.development_reference?.critical_evidence[key as "precision" | "recall" | "f1"])}</td>
-            <td>{percent(arms[0]?.[1].critical_evidence[key as "precision" | "recall" | "f1"])}</td></tr>)}
-            <tr><th scope="row">Grounded premise F1</th><td>{percent(benchmark.development_reference.canonical_premise.f1)}</td><td>{percent(arms[0]?.[1].canonical_premise.f1)}</td></tr>
-          </tbody></table></div>}
+        </div>)}</div></details>
         <details><summary>Evidence F1 by mechanism</summary>
           <div className="adaption-table"><table><thead><tr><th scope="col">Mechanism</th>
             {arms.map(([letter]) => <th scope="col" key={letter}>{letter}</th>)}
@@ -166,7 +172,7 @@ export function AdaptiveIntelligence({ standalone = false }: { standalone?: bool
             </tr>)}
           </tbody></table></div>
         </details>
-      </div>}
+      </section>}
       {!benchmark && <Empty title="No recorded independent evaluation is available" />}
       <details className="research-details"><summary>Adaption data and example comparison</summary>
         <p className="muted">Adaption {data.connection ? "HTTP " + data.connection.http_status + " at " + data.connection.observed_at : "unverified"}
@@ -190,9 +196,11 @@ export function AdaptiveIntelligence({ standalone = false }: { standalone?: bool
         {benchmark?.frozen_candidate_sha256 && <p className="muted">The recorded 60-case development ablation found 76/83 exact targets without examples and 75/83 with either matched original or Adaption-export examples. Both example arms used identical normalized content.</p>}
       </details>
       {data.shadow_available && <ShadowObservations refreshAdaptive={load} />}
-      <h3>Human feedback</h3>
-      <p>{data.feedback.pending ?? 0} pending · {data.feedback.approved ?? 0} approved · {data.feedback.rejected ?? 0} rejected</p>
-      <p>{data.candidates.pending} candidate corrections awaiting review · {data.candidates.approved} shareable approved candidates</p>
+      <section className="surface analysis-panel">
+        <div className="section-heading"><div><h3>Human feedback</h3><p>{data.candidates.pending} candidate corrections awaiting review</p></div></div>
+        <FeedbackFlow pending={data.feedback.pending ?? 0} approved={data.feedback.approved ?? 0}
+          rejected={data.feedback.rejected ?? 0} shareable={data.candidates.approved} />
+      </section>
       {queue?.can_review && <button className="secondary" onClick={() => void exportCandidates()}>Download reviewed candidates</button>}
       {queue?.items.map(item => <article key={item.id} className="adaptive-review-item">
         <h4>{kinds[item.kind]} · {item.status}</h4><p>{item.original_prediction.title}</p>

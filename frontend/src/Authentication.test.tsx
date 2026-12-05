@@ -42,7 +42,7 @@ it("restores department identity, loads the real directory response and clears t
   expect(screen.getAllByText("Engineering", { exact: true }).length).toBeGreaterThan(0);
   fireEvent.click(screen.getByRole("button", { name: "Organization overview" }));
   expect(await screen.findByText("Systems design")).toBeInTheDocument();
-  fireEvent.click(screen.getByRole("button", { name: "Workspace" }));
+  fireEvent.click(screen.getByRole("button", { name: "Decision Guard" }));
   expect(screen.getByRole("heading", { name: "Decision workspace" })).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
   expect(await screen.findByRole("heading", { name: "Sign in to ECHO" })).toBeInTheDocument();

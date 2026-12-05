@@ -19,13 +19,13 @@ it("restores a protected app fragment, updates its breadcrumb, and retains the w
   window.history.replaceState(null, "", "/#ask");
   render(<App profile={profile} />);
   expect(screen.getByRole("heading", { name: "Ask ECHO" })).toBeVisible();
-  fireEvent.click(screen.getByRole("button", { name: /^Workspace$/ }));
+  fireEvent.click(screen.getByRole("button", { name: /^Decision Guard$/ }));
   const proposal = screen.getByRole("textbox", { name: "Architecture proposal" });
   fireEvent.change(proposal, { target: { value: "Keep this proposal draft across navigation." } });
   expect(window.location.hash).toBe("#workspace");
   fireEvent.click(screen.getByRole("button", { name: /^Ask ECHO$/ }));
   expect(window.location.hash).toBe("#ask");
-  fireEvent.click(screen.getByRole("button", { name: /^Workspace$/ }));
+  fireEvent.click(screen.getByRole("button", { name: /^Decision Guard$/ }));
   expect(screen.getByRole("textbox", { name: "Architecture proposal" })).toHaveValue("Keep this proposal draft across navigation.");
 });
 
