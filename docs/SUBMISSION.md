@@ -40,7 +40,11 @@ a silent negative control. The private Replay entry point reproduced the
 
 ## Hosted submission
 
-The shortest hosted submission is the private, synthetic-only
+The [public ECHO deployment runbook](FRONTEND_DEPLOYMENT.md) uses Vercel
+for all seven views, a separate FastAPI host, and an isolated synthetic
+database. Hosting and Google sign-in still need verification on the real URLs.
+
+The private, synthetic-only
 [Cloud Run Replay service](../deploy/README.md). It requires an approved Google Cloud
 project, billing, region and deployer/build permissions. Deploy, verify the authenticated
 benchmark and the unauthenticated denial, and grant approved reviewers invoker access.

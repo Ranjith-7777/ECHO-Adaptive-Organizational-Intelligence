@@ -10,7 +10,7 @@ from psycopg.conninfo import make_conninfo
 
 from app import auth, main
 from app.postgres import PostgresRepository
-from app.providers import LocalHashEmbedder, ProviderBundle
+from app.providers import DisabledLLM, LocalHashEmbedder, ProviderBundle
 
 ORIGIN = "http://localhost:5173"
 DEPARTMENTS = ("engineering", "finance", "security", "product")
@@ -69,6 +69,45 @@ def upload(client, project, content, visibility=None):
     response = client.post("/api/documents/ingest", json=payload)
     assert response.status_code == 200, response.text
     return response.json()["document"]
+
+
+def test_hosted_synthetic_seed_uses_approved_google_members(organization, monkeypatch):
+    from app.nexus_demo import BASE, FINAL, NEGATIVE, PROJECT, UPDATES
+    from app.seed_hosted_nexus import seed_demo
+
+    database_url, _, emails, issued = organization
+    for name, value in {
+        "database_url": database_url, "env": "production", "seed_demo": False, "demo_enabled": False,
+        "department_demo_enabled": False, "llm_provider": "disabled", "embedding_provider": "local",
+    }.items():
+        monkeypatch.setattr(main.settings, name, value)
+    monkeypatch.setattr(main, "repository", PostgresRepository(database_url, seed_demo=False))
+    monkeypatch.setattr(main, "providers", ProviderBundle(LocalHashEmbedder(), DisabledLLM(), "local", "disabled"))
+    with TestClient(main.app, base_url="https://api.example.test", headers={"Origin": ORIGIN}) as anonymous:
+        assert anonymous.post("/api/auth/demo/engineering").status_code == 404
+        assert anonymous.get("/api/documents").status_code == 401
+        with pytest.raises(ValueError, match="four approved department accounts"):
+            seed_demo()
+        clients = {department: TestClient(main.app, base_url="https://api.example.test", headers={"Origin": ORIGIN})
+                   for department in DEPARTMENTS}
+        for department, client in clients.items():
+            login = sign_in(client, issued, emails[department])
+            assert login.status_code == 200
+            assert "Secure" in login.headers["set-cookie"]
+        expected = len(BASE + UPDATES + FINAL)
+        assert seed_demo() == seed_demo() == expected
+        with main.repository.session() as records:
+            assert len(records.documents) == expected
+            assert all(not doc.share_with_provider for doc in records.documents.values())
+
+        observed = {item["mechanism"] for client in clients.values() for item in client.get("/api/intelligence").json()}
+        assert observed == {"ANTIBODY", "REWIND", "BUTTERFLY", "BRIDGE", "BLINDSPOT"}
+        product = clients["product"]
+        result = product.post("/api/guard/evaluate", json={"project": PROJECT, "service": "workplace", "text": NEGATIVE})
+        assert result.json()["verdict"] == "SILENT"
+        assert result.json()["intelligence"] == []
+        assert product.post("/api/replay/run").status_code == 200
+        assert product.get("/api/replay/adaptive").status_code == 200
 
 
 def test_four_departments_sharing_and_routed_rewind(organization, monkeypatch):
