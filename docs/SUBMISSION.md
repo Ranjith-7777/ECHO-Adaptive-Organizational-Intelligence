@@ -2,6 +2,14 @@
 
 An engineering team can remember its own incident, yet miss the funding change, policy revision or experiment another team recorded. ECHO links those sources to the proposal under review. Each alert gives the reviewer the historical record, the current trigger, and the next check. Guard’s verdict comes from scoped rules. Optional AI helps extract and find source material.
 
+## Implemented application
+
+The local Workspace supports scoped source ingestion, the five intelligence mechanisms,
+deterministic Guard verdicts, cited Ask and Memory views, reviewed alert feedback, and
+synthetic Replay. The demo uses four fictional department identities. Optional extraction
+providers run only under the configured sharing rules. ECHO-1K fine-tuning is a separate
+research workflow.
+
 ## Three-minute walkthrough
 
 1. Open [the local demo](http://localhost:15181) and choose Engineering. Expand the brief and open Rewind. The USD 4,000 migration now fits Finance’s USD 5,000 cap after Security’s policy update. The alert explicitly leaves approval, capacity, and implementation checks open.
@@ -25,6 +33,28 @@ Each mechanism had 100% precision, recall and F1 on those specific cases. The be
 
 The submission run passed 32 backend tests with disposable PostgreSQL/pgvector and live local Ollama, plus 8 frontend tests. Vite and both Docker images built successfully. The browser walkthrough verified all four synthetic identities, source evidence, and the highlighted three-edge Butterfly path. The local Replay container returned the same benchmark counts over HTTP. These checks do not verify Cloud Run IAM or real Google sign-in.
 
+The latest regression run passed 39 backend tests with PostgreSQL/pgvector and
+live local Ollama, 10 frontend tests, and 20 Adaption tooling tests. Both demo
+images rebuilt, the web shell and bundle returned HTTP 200, and the API importer
+verified all five alerts across the four demo identities and a silent negative
+control. The private Replay entry point reproduced the same scores in the API
+image.
+
 ## Hosted submission
 
-Deploy the private, synthetic-only [Cloud Run Replay service](../deploy/README.md) after project and billing authorization. The full browser demo runs locally against PostgreSQL. Live Ollama acceptance uses an existing local runner and synthetic inputs. The cloud entry point and reproducible local demo use deterministic processing.
+The shortest hosted submission is the private, synthetic-only
+[Cloud Run Replay service](../deploy/README.md). It requires an approved Google Cloud
+project, billing, region and deployer/build permissions. Deploy, verify the authenticated
+benchmark and the unauthenticated denial, and grant approved reviewers invoker access.
+The full Workspace runs locally against PostgreSQL. Hosting that Workspace also requires
+the database, secrets, images, allowed origins and Google Sign-In configuration.
+
+## Experimental research
+
+[ECHO-1K](ECHO_1K.md) prepares a synthetic training corpus, a local extraction comparison,
+and an approval-gated AutoScientist workflow. Development results assess extraction in
+isolation. Indexed citations recovered evidence from the over-abstaining profile.
+Low evidence precision and missing premises remain experimental issues. The
+frozen test, trained-checkpoint comparison and promotion remain pending.
+The demo and hosted Replay use deterministic processing and are ready to verify
+independently of the experiment.

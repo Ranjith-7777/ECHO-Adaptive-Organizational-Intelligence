@@ -10,7 +10,7 @@ from urllib.parse import urlsplit
 
 from dataset import OUTPUT, json_line, read_rows, sha
 from echo1k_corpus import walk_quotes
-from evaluate import score
+from evaluate import score, signatures
 from app.adaption_examples import EXAMPLES, load_examples
 from app.generation import (Extraction, PROVIDER_ERRORS, canonical_premise, extraction_input,
                             structured_prompt, supports_number)
@@ -93,12 +93,51 @@ def local_provider(endpoint, model, *, ollama, timeout):
 def summarize(rows, gold):
     bad = sum(row["unsupported_claims"] for row in rows)
     total = sum(row["measurable_claims"] for row in rows)
+    abstentions = model_abstentions = negative_model_abstentions = grounded_nonempty = correct_positive = 0
+    covered_positive = matched_positive = emitted_bad = emitted_total = 0
+    labels = {row["example_id"]: row for row in gold}
+    metrics = score(rows, gold)
+    positives = len(gold) - metrics["negative_rows"]
+    for row in rows:
+        label = labels[row["example_id"]]
+        try:
+            parsed = Extraction.model_validate_json(row["output"])
+        except (ValueError, TypeError):
+            continue
+        empty = not parsed.model_dump(exclude_none=True, exclude_defaults=True)
+        positive = json.loads(label["output"]) != {}
+        abstentions += empty
+        model_abstentions += empty and not row["fallback"]
+        negative_model_abstentions += not positive and empty and not row["fallback"]
+        points, _ = signatures(parsed, label["input"])
+        expected, _ = signatures(Extraction.model_validate_json(label["output"]), label["input"])
+        supported_points = any(offset >= 0 and quote.strip() for _, _, offset, quote in points)
+        covered_positive += positive and supported_points
+        matched_positive += positive and bool(points & expected)
+        violations, claims = unsupported(parsed, label["input"])
+        emitted_bad += violations
+        emitted_total += claims
+        grounded_nonempty += claims > 0 and not violations
+        correct_positive += positive and not empty and not row["fallback"]
     return {
-        **score(rows, gold), "raw_schema_valid_rows": sum(row["raw_schema_valid"] for row in rows),
+        **metrics, "raw_schema_valid_rows": sum(row["raw_schema_valid"] for row in rows),
         "provider_failures": sum(row["provider_failed"] for row in rows),
         "fallback_rows": sum(row["fallback"] for row in rows),
         "unsupported_claims": bad, "measurable_claims": total,
         "unsupported_claim_rate": bad / total if total else None,
+        "emitted_unsupported_claims": emitted_bad, "emitted_measurable_claims": emitted_total,
+        "emitted_unsupported_claim_rate": emitted_bad / emitted_total if emitted_total else None,
+        "abstentions": abstentions,
+        "abstentions_without_fallback": model_abstentions,
+        "true_abstentions_without_fallback": negative_model_abstentions,
+        "abstention_precision": metrics["true_abstentions"] / abstentions if abstentions else None,
+        "abstention_recall": metrics["true_abstentions"] / metrics["negative_rows"]
+        if metrics["negative_rows"] else None,
+        "positive_critical_claim_coverage": covered_positive / positives if positives else None,
+        "positive_exact_match_coverage": matched_positive / positives if positives else None,
+        "grounded_nonempty_rows": grounded_nonempty,
+        "abstention_decision_accuracy": (metrics["true_abstentions"] + correct_positive) / len(gold)
+        if gold else None,
     }
 
 

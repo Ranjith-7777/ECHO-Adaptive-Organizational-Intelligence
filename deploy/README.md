@@ -32,6 +32,10 @@ curl -sS -o /dev/null -w '%{http_code}\n' "$URL/"
 
 The authenticated request should return scenario metrics. The unauthenticated request should be denied. Give only approved reviewers `roles/run.invoker` if account policy permits. Source deployment prerequisites and required build roles are in the [Cloud Run source deployment guide](https://docs.cloud.google.com/run/docs/deploying-source-code).
 
+For submission, record the deployed revision, service URL, authenticated response
+(13 scenarios, F1 0.9333, verdict accuracy 0.90) and anonymous HTTP status (401 or
+403). Replay can be submitted independently of Workspace hosting or training.
+
 ## Full Workspace
 
 The manifests are templates only; nothing is provisioned or billed automatically.

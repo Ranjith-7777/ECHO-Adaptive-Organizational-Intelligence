@@ -9,7 +9,8 @@ from unittest.mock import MagicMock, patch
 
 from dataset import read_rows, sha
 from echo1k_corpus import KINDS, build, validate_case
-from echo1k_eval import FROZEN, RUNTIME, frozen_gold, local_provider, predict, unsupported
+from echo1k_diagnose import materialize, parse_fields, sanitize, source_excerpts
+from echo1k_eval import FROZEN, RUNTIME, frozen_gold, local_provider, predict, summarize, unsupported
 from echo1k_registry import decide, eligibility, initial
 from echo1k_training import CONFIG, authorize, download, launch, plan, upload, write_new
 from app.generation import Extraction
@@ -69,6 +70,53 @@ class CorpusTests(unittest.TestCase):
         self.assertEqual(unsupported(Extraction(), sample["input"]), (0, 0))
         with self.assertRaises(ValueError):
             local_provider("https://example.com/v1", RUNTIME, ollama=False, timeout=1)
+
+    def test_experimental_validation_keeps_grounded_siblings(self):
+        source = "The owner may sign only if the reviewer signs first."
+        fact = {"text": source, "evidence_span": source}
+        parsed = parse_fields(json.dumps({
+            "title": "Extraction", "dependencies": [fact, {"text": "incomplete"}],
+            "requirements": [{"text": "Fabricated", "evidence_span": "Not in the source."}],
+            "date_evidence": "2026-12-05",
+        }))
+        accepted = sanitize(parsed, source)
+        self.assertEqual(len(accepted.dependencies), 1)
+        self.assertFalse(accepted.requirements)
+        self.assertIsNone(accepted.date_evidence)
+        self.assertIsNone(parse_fields("[]"))
+
+    def test_indexed_evidence_is_resolved_from_source_only(self):
+        source = "Reviewer: A rollback owner is required.\n> Review the request."
+        excerpts = source_excerpts(source)
+        raw = materialize('{"requirements":[1,999,true]}', excerpts)
+        self.assertEqual(json.loads(raw), {"requirements": [
+            {"text": "A rollback owner is required.", "evidence_span": "A rollback owner is required."},
+        ]})
+        with self.assertRaises(ValueError):
+            materialize('{"requirements":[999]}', excerpts)
+        focused = materialize('{"kind":"requirement","requirements":[1],"decisions":[2]}',
+                              excerpts, focused=True)
+        self.assertEqual(focused, raw)
+
+    def test_abstention_summary_distinguishes_fallback_and_nonempty_grounding(self):
+        source = "A rollback owner is required."
+        fact = {"text": source, "evidence_span": source}
+        target = json.dumps({"requirements": [fact]})
+        gold = [
+            {"example_id": "p", "mechanism": "blindspot", "input": source, "output": target},
+            {"example_id": "n", "mechanism": "negative", "input": "A suggestion.", "output": "{}"},
+        ]
+        rows = [
+            {"example_id": "p", "output": target, "unsupported_claims": 0, "measurable_claims": 1,
+             "raw_schema_valid": True, "provider_failed": False, "fallback": False},
+            {"example_id": "n", "output": "{}", "unsupported_claims": 0, "measurable_claims": 0,
+             "raw_schema_valid": False, "provider_failed": False, "fallback": True},
+        ]
+        result = summarize(rows, gold)
+        self.assertEqual(result["positive_exact_match_coverage"], 1)
+        self.assertEqual(result["grounded_nonempty_rows"], 1)
+        self.assertEqual(result["true_abstentions"], 1)
+        self.assertEqual(result["true_abstentions_without_fallback"], 0)
 
     def test_binding_and_approval_before_sdk_calls(self):
         details = plan(self.bundle)

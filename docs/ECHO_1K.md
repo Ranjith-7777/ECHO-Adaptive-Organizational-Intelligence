@@ -51,6 +51,16 @@ The authenticated credit probe showed **1,249 available credits** on 5 December 
 
 ## Approved launch and retrieval
 
+Run `echo1k_training.py plan` first. The verified training SHA-256 is
+`66aa58324301314c0f0a113ea1e9eba0f6fd113133ce517e6f6cd01e260c0de6`.
+The configuration SHA-256 is
+`eb37f23cd13344a0589c356d0d5d96ca4b4781644b34898d69cb59c9806417c8`.
+Use the exact plan and confirm the provider account before either operation. The
+recorded 1,249-credit balance is historical. The current quote, ETA and approved
+credit ceiling are pending. The local ceiling compares the quoted amount before
+submission. The provider API exposes an iteration limit of one in this plan,
+and its create schema has no spend-cap field.
+
 1. Review the local corpus and confirm authorization to upload its frozen synthetic training file. Run the upload command below with the exact hash printed by `plan`. The CLI uses Adaption raw upload and writes a receipt identifying the new provider dataset. Check it using `status`. The CLI requires status `succeeded` and exactly 1,200 imported rows before launch. [Raw upload and readiness](https://docs.adaptionlabs.ai/autoscientist-quickstart/)
 2. Obtain a quote from Adaption for the exact dataset and launch configuration. Save a local JSON file with `dataset_id` from the upload receipt, `training_sha256` and `config_sha256` from `plan`, an integer `quoted_credits`, a `provider_quote_reference` and a timezone-aware ISO 8601 `expires_at`. A provider quote and explicit approval are launch prerequisites in this workflow. Keep the quote under the ignored output directory.
 3. After separate approval for training spend, run the launch command using the approved numeric ceiling. The upload and launch commands write an exclusive attempt file before the remote mutation and reuse any matching receipt. If a request times out without a receipt, reconcile the attempt with Adaption before retrying. Provider idempotency no longer guards a terminal experiment.
@@ -97,6 +107,68 @@ The six-case local development smoke run sampled one case per mechanism and one 
 | Raw claims failing deterministic grounding | 3/13 | 2/3 |
 | Fallbacks | 0 | 2 |
 | Median latency | 3,732 ms | 2,040 ms |
+
+## Development diagnosis and indexed extraction
+
+The 12-case diagnostic found eight schema-valid empty model responses and four
+whole-response fallbacks. Two fallbacks discarded exact target evidence: a
+Butterfly dependency and a Blindspot requirement arrived in objects with a
+forbidden top-level `title`. The other two emitted a date citation without a
+date and contained no target evidence to recover. Replaying those four responses
+with field-level validation recovered the two exact targets. The two negative
+controls had already returned empty output directly from the model. The scorer
+correctly counted all 18 target items as missed in the emitted output.
+
+The prompt ablations also show suppression before validation. On this sample,
+the selective instructions alone yielded one exact hit. The original instructions
+with the same ordered examples yielded three. The combined selective profile
+yielded zero. These are observed effects on this development sample.
+
+Diagnostic arm E asks the same local model for numbered source excerpts and
+resolves the numbers to verbatim text. It checks fields independently and
+validates documented conditions separately from claims of fulfillment. It uses
+no retrieved examples. All evaluation uses the existing Extraction gold schema.
+For this arm, raw schema and unsupported-claim metrics refer to the materialized
+output before field validation. Original provider selections are recorded in
+`provider_output`. Valid excerpt IDs guarantee a source quote and can still
+select the wrong evidence or label. Compare exact evidence precision and recall
+alongside deterministic groundedness. An empty output counts toward abstention
+only; it adds no grounded evidence.
+
+For the same 12 development cases, A and B are from the original recording and
+E is the matching subset of the new 60-case development run. F adds a
+single-record-type restriction and was run on the 12-case sample separately.
+
+| Emitted metric | A, original | B, selective | E, indexed | F, restricted |
+| --- | ---: | ---: | ---: | ---: |
+| Exact evidence hits / 18 | 2 | 0 | 9 | 1 |
+| Exact evidence false positives | 13 | 0 | 55 | 4 |
+| Exact evidence F1 | 0.121 | 0.000 | 0.220 | 0.087 |
+| Positive cases with an exact hit / 10 | 2 | 0 | 8 | 1 |
+| Grounded nonempty rows / 12 | 2 | 0 | 8 | 5 |
+| Grounded premise F1 | 0.000 | 0.000 | 0.000 | 0.000 |
+| Correct emit-or-abstain decisions / 12 | 5 | 2 | 10 | 7 |
+| Correct negative abstentions / 2 | 0 | 2 | 2 | 2 |
+| Unsupported / measurable claims | 9/24 | 0/0 | 0/64 | 0/5 |
+
+Across all 60 development rows, E hit 33 of 83 exact evidence targets and
+emitted 272 extra evidence items, giving 0.170 F1, 10.8% precision, and 39.8%
+recall. It hit at least one exact target in 30 of 45 positive cases and produced
+40 grounded nonempty rows. It correctly abstained on 8 of 15 negatives and made
+46 of 60 correct emit-or-abstain decisions. It missed all nine grounded premise
+targets. The emitted deterministic unsupported-claim count was 0/305. The
+indexed prompt corrects the blanket abstention behavior, with excess evidence
+labels and omitted premises still blocking promotion or a frozen-test run.
+The restricted variant cut false positives while recovering too few targets.
+
+```powershell
+$env:PYTHONPATH='backend'
+.\.venv\Scripts\python.exe scripts/adaption/echo1k_diagnose.py --arms A P X B E F --output scripts/adaption/output/echo1k-v1/paired-dev-diagnosis
+.\.venv\Scripts\python.exe scripts/adaption/echo1k_diagnose.py --full --arms E --output scripts/adaption/output/echo1k-v1/full-dev-diagnosis
+```
+
+The indexed prompt lives in the development-only diagnostic. Runtime configuration,
+the four-arm training evaluation protocol and the frozen test are unchanged.
 
 ## Registry and rollback
 
