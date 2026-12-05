@@ -10,39 +10,7 @@
   --space-5: 20px;
   --space-6: 24px;
   --radius: 13px;
-  --canvas: #100f15;
-  --sidebar: #14121c;
-  --paper: #191720;
-  --raised: #211e2a;
-  --field: #14121b;
-  --line: #302b3a;
-  --line-strong: #494158;
-  --ink: #f8f5fc;
-  --muted: #c0b8cb;
-  --soft: #a09ab0;
-  --accent: #c4acff;
-  --accent-bg: #302446;
-  --primary: #6e49d4;
-  --primary-hover: #754fdc;
-  --focus: #d4baff;
   font-family: var(--font-body);
-}
-:root[data-theme="light"] {
-  --canvas: #f7f6fa;
-  --sidebar: #f0edf6;
-  --paper: #fff;
-  --raised: #f2eff7;
-  --field: #faf8fc;
-  --line: #e3ddeb;
-  --line-strong: #c7bed3;
-  --ink: #211a2a;
-  --muted: #554d62;
-  --soft: #675e75;
-  --accent: #5f36b3;
-  --accent-bg: #ede5fb;
-  --primary: #6038ba;
-  --primary-hover: #5231a5;
-  --focus: #6537bf;
 }
 h1, h2, h3, h4, .brand { font-family: var(--font-display); }
 h1 { font-size: clamp(31px, 3.1vw, 46px); font-weight: 650; }
@@ -57,10 +25,9 @@ h2 { font-size: 19px; font-weight: 630; }
 .sidebar { padding-top: 22px; }
 .sidebar nav button { position: relative; min-height: 42px; font-size: 12px; }
 .sidebar nav button.active::before {
-  content: ""; position: absolute; left: -1px; width: 3px; height: 16px; border-radius: 3px; background: var(--accent);
+  content: ""; position: absolute; left: -1px; width: 3px; height: 16px; border-radius: 3px; background: var(--comparison-accent);
 }
 .rail-context { background: var(--field); }
-.brand-mark { background: var(--primary); }
 .topbar { background: var(--canvas); height: 59px; }
 .refresh-view { border-color: var(--line); background: var(--paper); }
 .surface { box-shadow: 0 1px 2px #00000010; }
@@ -100,6 +67,10 @@ h2 { font-size: 19px; font-weight: 630; }
 .knowledge-panel .department-bars .current-department > span { color: var(--accent); font-weight: 620; }
 .knowledge-panel .department-bars li { padding: 10px 0; }
 .knowledge-panel .department-bars meter { height: 9px; }
+.knowledge-panel meter::-webkit-meter-optimum-value { background: var(--blue); }
+.knowledge-panel meter::-moz-meter-bar { background: var(--blue); }
+.knowledge-panel .current-department meter::-webkit-meter-optimum-value { background: var(--comparison-accent); }
+.knowledge-panel .current-department meter::-moz-meter-bar { background: var(--comparison-accent); }
 .activity-feed { list-style: none; padding: 0; margin: 0; }
 .activity-feed li + li { border-top: 1px solid var(--line); }
 .activity-feed button {
@@ -145,7 +116,7 @@ h2 { font-size: 19px; font-weight: 630; }
 .tone-rewind { --tone: var(--warning); --tone-bg: var(--warning-bg); }
 .tone-butterfly { --tone: var(--blue); --tone-bg: var(--blue-bg); }
 .tone-bridge { --tone: var(--green); --tone-bg: var(--green-bg); }
-.tone-blindspot { --tone: var(--violet); --tone-bg: var(--accent-bg); }
+.tone-blindspot { --tone: var(--ice); --tone-bg: var(--ice-bg); }
 .signal-distribution { height: 8px; display: flex; gap: 3px; margin-bottom: var(--space-3); border-radius: 10px; overflow: hidden; }
 .signal-distribution > span { flex-basis: 0; background: var(--tone); }
 .signal-tiles { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--space-2); }
@@ -235,7 +206,7 @@ h2 { font-size: 19px; font-weight: 630; }
 .comparison-legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 11px; color: var(--muted); margin: 0 0 13px; }
 .comparison-legend span { display: flex; align-items: center; gap: 5px; }
 .comparison-legend span::before { content: ""; width: 9px; height: 9px; border-radius: 3px; background: var(--blue); }
-.comparison-legend span:last-child::before { background: var(--accent); }
+.comparison-legend span:last-child::before { background: var(--comparison-accent); }
 .score-comparison { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr)); gap: 10px; }
 .comparison-row { padding: 9px; border-radius: 8px; border: 1px solid var(--line); background: var(--paper); min-width: 0; }
 .comparison-row h4 { margin-bottom: 5px; }
@@ -243,8 +214,8 @@ h2 { font-size: 19px; font-weight: 630; }
 .comparison-track strong { font-size: 12px; font-weight: 570; min-width: 48px; text-align: right; }
 .comparison-track.development meter::-webkit-meter-optimum-value { background: var(--blue); }
 .comparison-track.development meter::-moz-meter-bar { background: var(--blue); }
-.comparison-track.independent meter::-webkit-meter-optimum-value { background: var(--accent); }
-.comparison-track.independent meter::-moz-meter-bar { background: var(--accent); }
+.comparison-track.independent meter::-webkit-meter-optimum-value { background: var(--comparison-accent); }
+.comparison-track.independent meter::-moz-meter-bar { background: var(--comparison-accent); }
 .feedback-flow { list-style: none; display: flex; align-items: stretch; margin: 0; padding: 0; }
 .feedback-flow li { display: flex; align-items: stretch; flex: 1; min-width: 0; }
 .feedback-flow li > svg { align-self: center; color: var(--accent); margin-inline: 5px; }

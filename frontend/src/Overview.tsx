@@ -82,7 +82,7 @@ export function Overview({ profile, revision, checks, replay, navigate, openMech
     <div className="overview-kpis" aria-busy={loading}>
       {[
         { name: "Sources", value: snapshot?.sources?.length, detail: "Visible documents", icon: FileText, tone: "blue" },
-        { name: "Findings", value: snapshot?.findings?.length, detail: "Visible intelligence", icon: Radio, tone: "violet" },
+        { name: "Findings", value: snapshot?.findings?.length, detail: "Visible intelligence", icon: Radio, tone: "accent" },
         { name: "Dependencies", value: snapshot?.relationships?.edges.length, detail: "Documented decision links", icon: GitFork, tone: "green" },
         { name: "Guard checks", value: checks.length, detail: "This browser session", icon: Activity, tone: "warning" },
       ].map(({ name, value, detail, icon: Icon, tone }) => <article className={`kpi kpi-${tone}`} key={name}>

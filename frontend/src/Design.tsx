@@ -24,6 +24,8 @@ export function ThemeButton() {
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
     localStorage.setItem("echo-theme", theme);
+    const canvas = getComputedStyle(document.documentElement).getPropertyValue("--canvas").trim();
+    if (canvas) document.querySelector('meta[name="theme-color"]')?.setAttribute("content", canvas);
   }, [theme]);
   const label = theme === "dark" ? "Switch to light theme" : "Switch to dark theme";
   return <button type="button" className="icon-button" aria-label={label} title={label}
