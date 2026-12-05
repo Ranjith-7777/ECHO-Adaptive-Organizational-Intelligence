@@ -252,6 +252,25 @@ class IntelligenceItem(Ownership):
     personal: bool = False
     trigger_document_id: str | None = None
     trigger_excerpt: str | None = None
+    prediction_model: str | None = None
+
+
+class FeedbackRecord(BaseModel):
+    id: str
+    organization_id: str
+    author: str
+    alert_id: str
+    kind: Literal["useful", "irrelevant", "incorrect_evidence", "premise_correction",
+                  "missing_experience", "corrected_explanation"]
+    original_prediction: IntelligenceItem
+    correction: dict[str, Any]
+    evidence: list[Citation] = Field(default_factory=list)
+    model_versions: dict[str, str | None] = Field(default_factory=dict)
+    submitted_at: datetime = Field(default_factory=now_utc)
+    status: Literal["pending", "approved", "rejected"] = "pending"
+    reviewer: str | None = None
+    reviewed_at: datetime | None = None
+    review_note: str | None = None
 
 
 class IngestResponse(BaseModel):

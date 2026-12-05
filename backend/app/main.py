@@ -1,4 +1,5 @@
 from contextlib import asynccontextmanager, contextmanager
+from collections import Counter
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.exceptions import RequestValidationError
@@ -10,6 +11,7 @@ from .config import get_settings
 from .engine import CONNECTION_CEILING, ReasoningEngine, request_scope
 from .auth import Identity, LEGACY, identity, router as auth_router
 from .evidence import authorized_view, normalize, verified_citation
+from . import feedback
 from .models import (
     AskRequest,
     AskResponse,
@@ -24,7 +26,7 @@ from .models import (
     now_utc,
 )
 from .replay import run_replay
-from .adaption_examples import replay_report
+from .adaption_examples import DATA, read_artifact, replay_report
 from .providers import OpenAICompatibleProvider, build_providers
 from .postgres import PostgresRepository
 from .registry import PREMISE_ALIASES, PREMISE_REGISTRY
@@ -324,4 +326,61 @@ def replay(actor: Identity = Depends(identity)) -> ReplayMetrics:
 @app.get("/api/replay/adaption")
 def adaption_replay(actor: Identity = Depends(identity)):
     return replay_report()
+
+
+@app.post("/api/intelligence/{alert_id}/feedback")
+def submit_feedback(alert_id: str, request: feedback.FeedbackSubmission, actor: Identity = Depends(identity)):
+    with raw_records(write=True) as memory:
+        return feedback.submit(memory, actor, alert_id, request)
+
+
+@app.get("/api/feedback")
+def list_feedback(actor: Identity = Depends(identity)):
+    with raw_records(write=False) as memory:
+        return {"can_review": feedback.may_review(actor), "items": list(feedback.visible_records(memory, actor))}
+
+
+@app.post("/api/feedback/{feedback_id}/review")
+def review_feedback(feedback_id: str, request: feedback.FeedbackReview, actor: Identity = Depends(identity)):
+    with raw_records(write=True) as memory:
+        return feedback.review(memory, actor, feedback_id, request)
+
+
+@app.get("/api/feedback/candidates")
+def feedback_candidates(actor: Identity = Depends(identity)):
+    if not feedback.may_review(actor):
+        raise HTTPException(403, "An organization reviewer is required")
+    with raw_records(write=False) as memory:
+        return list(feedback.candidates(memory, actor))
+
+
+@app.get("/api/replay/adaptive")
+def adaptive_dashboard(actor: Identity = Depends(identity)):
+    benchmark, _ = read_artifact(DATA / "adaptive_benchmark.json")
+    connection, _ = read_artifact(DATA / "adaption_connectivity.json")
+    versions, _ = read_artifact(DATA / "adaption_versions.json")
+    with raw_records(write=False) as memory:
+        feedback_counts = Counter(row.status for row in feedback.visible_records(memory, actor))
+        candidate_counts = {
+            "pending": sum(1 for _ in feedback.candidates(memory, actor, pending=True)),
+            "approved": sum(1 for _ in feedback.candidates(memory, actor)),
+        }
+    from .promotion import configured_pack
+
+    promotion, _ = configured_pack(settings, getattr(providers.llm, "model", None))
+    return {
+        "benchmark": benchmark or None, "connection": connection or None,
+        "dataset_versions": versions.get("versions", []),
+        "history": [report] if (report := replay_report()) else [],
+        "feedback": dict(feedback_counts), "candidates": candidate_counts,
+        "model": getattr(providers.llm, "model", None),
+        "configuration": (
+            "disabled provider" if providers.llm_name == "disabled" else
+            f"promoted {promotion['version']}" if promotion else
+            "original (promotion manifest rejected)" if settings.adaption_promotion_file else
+            "selective (opt-in)" if settings.selective_extraction_enabled else
+            "Adaption examples (opt-in)" if settings.adaption_examples_enabled else "original"
+        ),
+        "promoted_version": promotion["version"] if promotion else None,
+    }
 

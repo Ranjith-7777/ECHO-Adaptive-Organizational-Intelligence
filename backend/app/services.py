@@ -10,6 +10,8 @@ from .generation import (EXTRACTION_SCHEMA, Extraction, GeneratedAnswer, Support
                          canonical_premise, extract, structured, supports_number)
 from .adaption_examples import load_examples
 from .config import get_settings
+from .promotion import configured_pack
+from .selective import uncertain_context
 from .models import (
     AnswerClaim,
     AskRequest,
@@ -94,14 +96,27 @@ def ingest(store: MemoryStore, request: IngestRequest, providers: ProviderBundle
                 flagged_new_registry_keys=[], mode="llm_cached" if doc.analysis else "deterministic")
     version = f"{EXTRACTION_SCHEMA}:{getattr(providers.llm, 'model', providers.llm_name)}"
     examples = ()
-    if request.share_with_provider and providers.llm_name != "disabled" and get_settings().adaption_examples_enabled:
+    settings = get_settings()
+    model = getattr(providers.llm, "model", None)
+    eligible = request.share_with_provider and providers.llm_name != "disabled"
+    promotion, promoted_rows = configured_pack(settings, model) if eligible else (None, ())
+    experiments_allowed = not settings.adaption_promotion_file
+    selective = eligible and (bool(promotion) or (experiments_allowed and settings.selective_extraction_enabled))
+    if eligible and experiments_allowed and (settings.adaption_examples_enabled or selective):
         examples, example_revision = load_examples()
         if example_revision:
             version += f":adaption:{example_revision}"
+    if selective:
+        version += ":selective-v1"
+    if promotion:
+        examples = promoted_rows
+        version += ":promoted:" + promotion["pack_sha256"]
     cached = next((doc.analysis for doc in matches if doc.extraction_version == version and doc.analysis), None)
     analysis = None
     if request.share_with_provider and providers.llm_name != "disabled":
-        analysis = Extraction.model_validate(cached) if cached else extract(providers.llm, request.content, examples=examples)
+        analysis = Extraction.model_validate(cached) if cached else extract(
+            providers.llm, request.content, examples=examples, **({"selective": True} if selective else {}),
+        )
     ownership = {"organization_id": actor.organization_id, "department_id": actor.department_id,
                  "owner_user_id": actor.name if actor.organization_id != LEGACY else None} if actor else {}
     document = DocumentRecord(**request.model_dump(), **ownership, content_hash=digest, extraction_version=version if analysis else None,
@@ -117,7 +132,8 @@ def ingest(store: MemoryStore, request: IngestRequest, providers: ProviderBundle
                   service=request.service, environment=request.environment, resource=request.resource)
     for key, patterns in PREMISE_PATTERNS.items():
         if match := next((match for pattern in patterns
-                          if (match := re.search(pattern, document.content, re.IGNORECASE))), None):
+                          for match in re.finditer(pattern, document.content, re.IGNORECASE)
+                          if not selective or not uncertain_context(document.content, match.group())), None):
             raw = match.group(1).lower().replace(",", "")
             if raw.isdigit():
                 value: int | bool = int(raw)

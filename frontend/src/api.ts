@@ -1,4 +1,5 @@
 import type { AdaptionReplayReport, Department, EvaluateRequest, Evaluation, IngestRequest, IngestResponse, IntelligenceItem, MemoryDocument, MemoryRelationships, PremiseAnswer, Profile, ProviderStatus, ReplayMetrics } from "./types";
+import type { AdaptiveDashboard, FeedbackInput, FeedbackQueue } from "./types";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:8000";
 
@@ -68,5 +69,12 @@ export const api = {
   intelligence: () => request<IntelligenceItem[]>("/api/intelligence"),
   replay: () => request<ReplayMetrics>("/api/replay/run", { method: "POST" }),
   adaptionReplay: () => request<AdaptionReplayReport | null>("/api/replay/adaption"),
+  adaptiveDashboard: () => request<AdaptiveDashboard>("/api/replay/adaptive"),
+  feedback: () => request<FeedbackQueue>("/api/feedback"),
+  feedbackCandidates: () => request<unknown[]>("/api/feedback/candidates"),
+  submitAlertFeedback: (id: string, payload: FeedbackInput) => request<{ id: string; status: string }>(
+      "/api/intelligence/" + encodeURIComponent(id) + "/feedback", { method: "POST", body: JSON.stringify(payload) }),
+  reviewFeedback: (id: string, decision: "approved" | "rejected", note: string) => request<{ status: string }>(
+      "/api/feedback/" + encodeURIComponent(id) + "/review", { method: "POST", body: JSON.stringify({ decision, note }) }),
 };
 

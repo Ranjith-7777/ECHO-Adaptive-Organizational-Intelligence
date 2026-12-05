@@ -1,5 +1,11 @@
 # Shared API contract
 
+## Adaptive Intelligence
+
+An authenticated organization member can submit feedback for a visible alert with POST /api/intelligence/{alert_id}/feedback. Premise corrections require a typed claim and a verbatim quote from a visible source. GET /api/feedback returns only entries the caller can see, including reviewer access when permitted. POST /api/feedback/{feedback_id}/review requires a different authorized reviewer and a rationale. GET /api/feedback/candidates exports approved corrections only when the underlying source remains organization-visible and provider-shareable. Feedback and candidate review do not update premises or decisions.
+
+GET /api/replay/adaptive returns the independent comparison, adaptation history, synthetic version snapshot, observed provider status, current extraction configuration, and caller-visible feedback counts. It does not start provider jobs.
+
 All routes are rooted at `/api`. JSON uses ISO-8601 timestamps and stable string identifiers. The closed verdict set is `BLOCK`, `VERIFY`, `PREMISE_CHANGED`, `CLEAR`, `SILENT`.
 
 ## Guard

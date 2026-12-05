@@ -1,0 +1,294 @@
+{
+  "test_sha256": "33fd2f9b56381c63400689fa80b3db24afedd61b925de612c73d48f7d13f8c1f",
+  "cases": 15,
+  "model": "qwen3:4b-instruct-2507-q4_K_M",
+  "decoding": "Ollama JSON mode, temperature 0, maximum 2400 output tokens",
+  "predictions_sha256": "f2c0a7e8d2ee3c4ead57cff6dead19ce4bb9e141fc28b2a58a66e2f93ac39c39",
+  "pack_sha256": "49374917b9fbeade3008cf7f49417e6c62687409f6ccc7155c27de63e01f08dc",
+  "arms": {
+    "A": {
+      "name": "Original, no examples",
+      "examples": 15,
+      "schema_valid_rows": 15,
+      "fully_grounded_rows": 14,
+      "canonical_valid_rows": 11,
+      "true_abstentions": 2,
+      "negative_rows": 5,
+      "critical_evidence": {
+        "tp": 3,
+        "fp": 15,
+        "fn": 10,
+        "precision": 0.16666666666666666,
+        "recall": 0.23076923076923078,
+        "f1": 0.1935483870967742
+      },
+      "canonical_premise": {
+        "tp": 4,
+        "fp": 13,
+        "fn": 0,
+        "precision": 0.23529411764705882,
+        "recall": 1.0,
+        "f1": 0.38095238095238093
+      },
+      "evidence_by_mechanism": {
+        "antibody": {
+          "tp": 1,
+          "fp": 0,
+          "fn": 1,
+          "precision": 1.0,
+          "recall": 0.5,
+          "f1": 0.6666666666666666
+        },
+        "rewind": {
+          "tp": 1,
+          "fp": 2,
+          "fn": 1,
+          "precision": 0.3333333333333333,
+          "recall": 0.5,
+          "f1": 0.4
+        },
+        "butterfly": {
+          "tp": 1,
+          "fp": 0,
+          "fn": 1,
+          "precision": 1.0,
+          "recall": 0.5,
+          "f1": 0.6666666666666666
+        },
+        "bridge": {
+          "tp": 0,
+          "fp": 10,
+          "fn": 5,
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0
+        },
+        "blindspot": {
+          "tp": 0,
+          "fp": 3,
+          "fn": 2,
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0.0
+        }
+      },
+      "median_latency_ms": 2517,
+      "cases_with_examples": 0,
+      "raw_schema_valid_rows": 15,
+      "fallback_rows": 0
+    },
+    "B": {
+      "name": "Reviewed original examples",
+      "examples": 15,
+      "schema_valid_rows": 15,
+      "fully_grounded_rows": 15,
+      "canonical_valid_rows": 12,
+      "true_abstentions": 3,
+      "negative_rows": 5,
+      "critical_evidence": {
+        "tp": 9,
+        "fp": 6,
+        "fn": 4,
+        "precision": 0.6,
+        "recall": 0.6923076923076923,
+        "f1": 0.6428571428571429
+      },
+      "canonical_premise": {
+        "tp": 4,
+        "fp": 5,
+        "fn": 0,
+        "precision": 0.4444444444444444,
+        "recall": 1.0,
+        "f1": 0.6153846153846154
+      },
+      "evidence_by_mechanism": {
+        "antibody": {
+          "tp": 1,
+          "fp": 0,
+          "fn": 1,
+          "precision": 1.0,
+          "recall": 0.5,
+          "f1": 0.6666666666666666
+        },
+        "rewind": {
+          "tp": 2,
+          "fp": 1,
+          "fn": 0,
+          "precision": 0.6666666666666666,
+          "recall": 1.0,
+          "f1": 0.8
+        },
+        "butterfly": {
+          "tp": 2,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0
+        },
+        "bridge": {
+          "tp": 2,
+          "fp": 2,
+          "fn": 3,
+          "precision": 0.5,
+          "recall": 0.4,
+          "f1": 0.4444444444444444
+        },
+        "blindspot": {
+          "tp": 2,
+          "fp": 3,
+          "fn": 0,
+          "precision": 0.4,
+          "recall": 1.0,
+          "f1": 0.5714285714285714
+        }
+      },
+      "median_latency_ms": 2453,
+      "cases_with_examples": 14,
+      "raw_schema_valid_rows": 15,
+      "fallback_rows": 0
+    },
+    "C": {
+      "name": "Adaption export examples",
+      "examples": 15,
+      "schema_valid_rows": 14,
+      "fully_grounded_rows": 14,
+      "canonical_valid_rows": 12,
+      "true_abstentions": 3,
+      "negative_rows": 5,
+      "critical_evidence": {
+        "tp": 7,
+        "fp": 4,
+        "fn": 6,
+        "precision": 0.6363636363636364,
+        "recall": 0.5384615384615384,
+        "f1": 0.5833333333333334
+      },
+      "canonical_premise": {
+        "tp": 4,
+        "fp": 3,
+        "fn": 0,
+        "precision": 0.5714285714285714,
+        "recall": 1.0,
+        "f1": 0.7272727272727273
+      },
+      "evidence_by_mechanism": {
+        "antibody": {
+          "tp": 1,
+          "fp": 0,
+          "fn": 1,
+          "precision": 1.0,
+          "recall": 0.5,
+          "f1": 0.6666666666666666
+        },
+        "rewind": {
+          "tp": 2,
+          "fp": 1,
+          "fn": 0,
+          "precision": 0.6666666666666666,
+          "recall": 1.0,
+          "f1": 0.8
+        },
+        "butterfly": {
+          "tp": 2,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0
+        },
+        "bridge": {
+          "tp": 0,
+          "fp": 0,
+          "fn": 5,
+          "precision": null,
+          "recall": 0.0,
+          "f1": 0.0
+        },
+        "blindspot": {
+          "tp": 2,
+          "fp": 3,
+          "fn": 0,
+          "precision": 0.4,
+          "recall": 1.0,
+          "f1": 0.5714285714285714
+        }
+      },
+      "median_latency_ms": 2280,
+      "cases_with_examples": 14,
+      "raw_schema_valid_rows": 14,
+      "fallback_rows": 0
+    },
+    "D": {
+      "name": "Selective extraction with fallback",
+      "examples": 15,
+      "schema_valid_rows": 15,
+      "fully_grounded_rows": 15,
+      "canonical_valid_rows": 15,
+      "true_abstentions": 5,
+      "negative_rows": 5,
+      "critical_evidence": {
+        "tp": 6,
+        "fp": 0,
+        "fn": 7,
+        "precision": 1.0,
+        "recall": 0.46153846153846156,
+        "f1": 0.631578947368421
+      },
+      "canonical_premise": {
+        "tp": 4,
+        "fp": 0,
+        "fn": 0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0
+      },
+      "evidence_by_mechanism": {
+        "antibody": {
+          "tp": 1,
+          "fp": 0,
+          "fn": 1,
+          "precision": 1.0,
+          "recall": 0.5,
+          "f1": 0.6666666666666666
+        },
+        "rewind": {
+          "tp": 2,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0
+        },
+        "butterfly": {
+          "tp": 1,
+          "fp": 0,
+          "fn": 1,
+          "precision": 1.0,
+          "recall": 0.5,
+          "f1": 0.6666666666666666
+        },
+        "bridge": {
+          "tp": 0,
+          "fp": 0,
+          "fn": 5,
+          "precision": null,
+          "recall": 0.0,
+          "f1": 0.0
+        },
+        "blindspot": {
+          "tp": 2,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0
+        }
+      },
+      "median_latency_ms": 1939,
+      "cases_with_examples": 14,
+      "raw_schema_valid_rows": 15,
+      "fallback_rows": 0
+    }
+  }
+}

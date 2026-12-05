@@ -108,3 +108,58 @@ Adaption's dataset-quality API reported 6.0 → 6.7 out of 10 (C → C). The dow
 | Blindspot | 0.000 | 0.667 |
 
 Keep the enhancement opt-in due to regressions in syntax validity, abstention and Rewind. The latency difference is small and comes from one sequential run per mode. These results compare example-free prompting with retrieved examples vetted from a real Adaption export. They do not isolate the contribution of Adaptive Data transformation from the contribution of few-shot prompting or example selection. No model weights changed.
+
+## Feedback-driven Adaptive Intelligence
+
+The earlier 15-case holdout is now development data. A new 15-case evaluation-only corpus has five abstention controls and is kept out of version preparation, uploads and retrieval. Exact overlap checks exclude known held-out text and fragments; they cannot guarantee semantic independence from arbitrary future paraphrases. All four arms used the same local model, schema, temperature 0, JSON mode and 2,400-token output cap, with rotating per-case request order.
+
+| Fresh holdout | Evidence F1 | Grounded premise F1 | Output schema | Correct abstention | Median latency |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| A. Original | 0.194 | 0.381 | 15/15 | 2/5 | 2,517 ms |
+| B. Reviewed original examples | 0.643 | 0.615 | 15/15 | 3/5 | 2,453 ms |
+| C. Reviewed Adaption export | 0.583 | 0.727 | 14/15 | 3/5 | 2,280 ms |
+| D. Selective retrieval and validation | 0.632 | 1.000 | 15/15 | 5/5 | 1,939 ms |
+
+D retrieved examples for 14 cases and selected a contrasting target when relevant. No D response required fallback in this run; tests exercised invalid and uncertain output. The benchmark scores the extraction layer. Production ingestion retains the deterministic text extractor on fallback and filters uncertain text matches in selective mode. D had no critical-evidence false positives and missed seven targets. B did better on overall evidence F1 and was the only arm with a nonzero Bridge F1 (0.444). The small test and one run per case limit conclusions about generalization and latency.
+
+Both example-based modes remain off by default. ECHO_SELECTIVE_EXTRACTION_ENABLED=true opts into D for new provider-approved ingestions. This is separate from approving a promotion. To reproduce the comparison without changing the independent cases:
+
+~~~powershell
+.\.venv\Scripts\python.exe scripts/adaption/benchmark_adaptive.py --report scripts/adaption/output/fresh-repeat.json --out scripts/adaption/output/fresh-repeat-predictions.jsonl
+~~~
+
+### Dashboard and review walkthrough
+
+1. Sign in to the local demo and open Replay → Adaptive Intelligence. The comparison shows four bars per metric, the observed connection check and credit balance, dataset versions and history, and the active configuration. Opening the dashboard incurs no provider call.
+2. On an authorized alert choose Give feedback. Mark it useful or irrelevant, report incorrect evidence, correct a premise, identify a missing experience, or correct the explanation. Candidate-forming feedback requires a verbatim quote from an accessible document. The original alert, correction, evidence, available model and extraction versions, and timestamp are retained in PostgreSQL.
+3. An organization reviewer opens Adaptive Intelligence to review accessible feedback. Demo Engineering is the reviewer in the isolated synthetic organization. Reviewers cannot approve their own feedback or view another user's personal alert. Feedback review leaves premises, alert logic and verdicts unchanged.
+4. Download reviewed candidates as a reviewer. Candidate formation requires an approved correction, an organization-visible source and existing provider-sharing consent. Free-text commentary and original alert details do not enter the candidate output. Confirm rights to the exact export before uploading it externally.
+
+### Versioning and approval
+
+The local version beginning 61b3f1bcf8da7071 contains 25 reviewed synthetic rows. It has not been uploaded. For a reviewed candidate export, use --reviewed below; omit it to reproduce the curated synthetic version.
+
+~~~powershell
+$python = '.\.venv\Scripts\python.exe'
+$life = 'scripts\adaption\lifecycle.py'
+& $python $life prepare --reviewed PATH_TO_APPROVED_CANDIDATES.json
+# Substitute the full SHA shown by prepare. External steps require their own approval.
+& $python $life upload FULL_SHA --approve-upload
+& $python $life estimate FULL_SHA
+& $python $life launch FULL_SHA --approve-spend --max-credits APPROVED_CAP
+& $python $life export FULL_SHA --output scripts/adaption/output/version-export.jsonl
+~~~
+
+The SHA identifies exact dataset bytes. The versioner validates grounded Extraction JSON, excludes the known evaluation and development examples, deduplicates identical sources and rejects conflicting labels. The launcher checks the latest estimate and writes a local lock before submitting a billable operation. After an ambiguous failure, reconcile the lock with the remote dashboard; do not blindly retry. Review the downloaded output before evaluating a new pack. A synthetic-only snapshot publishes version status without leaking other workspace dataset versions.
+
+Use lifecycle.py reject with --pack, --evaluation, --output and --reason to record a rejection. A promotion uses promote and --approve-promotion with the same inputs. The gate requires the exact pack digest, actual example retrieval, at least 15 held-out cases, better evidence F1 than A, and no regressions in premise F1, raw/output schema validity or abstention. Deployment separately requires setting ECHO_ADAPTION_PROMOTION_FILE to the reviewed manifest; the serving process checks artifacts, model and digests. No configuration was promoted.
+
+### AutoScientist options and cost
+
+The authenticated catalog returned HTTP 200 with 17 models. Qwen/Qwen3-4B-Base, Qwen/Qwen3.5-4B and Qwen/Qwen3.5-2B each advertised SFT and DPO along with LoRA and full-weight training. The read-only sizing endpoint returned LoRA rank 16, one epoch, learning rate 0.00005, and maximum batch for all three at the 1,000-row planning size.
+
+The first proposed experiment is instruction SFT on Qwen/Qwen3-4B-Base with LoRA. Qwen/Qwen3.5-2B is a smaller serving option. A local 25-row prompt/completion sample is ready, below the documented 1,000-row minimum for these instruction models. DPO requires at least 12,000 preference rows. No augmentation or training was launched. Reproduce the sample with lifecycle.py prepare-training FULL_SHA --output scripts/adaption/output/autoscientist-instruction-sample.jsonl.
+
+AutoScientist's public creation endpoint has no estimate mode, and the read-only recommendation does not quote training credits or ETA. The observed balance was 1,249 credits. The earlier 1-credit, 11-minute Adaptive Data quote applies only to the prior 25-row adaptation recipe. Obtain an account quote for the planned training model, valid reviewed dataset and iteration budget before considering launch. [Supported models](https://docs.adaptionlabs.ai/autoscientist/supported-models/) · [Sizing API](https://docs.adaptionlabs.ai/api/resources/autoscientist/methods/recommend_hyperparams) · [Estimate availability](https://docs.adaptionlabs.ai/tools/mcp/)
+
+AutoScientist documents checkpoint download after success. ECHO can target a serving runtime with a compatible Chat Completions interface after verifying authentication, model ID and JSON output. There is no verified hosted inference route for an ECHO-trained checkpoint, and exported weights or adapters may require serving setup. [Checkpoint export](https://docs.adaptionlabs.ai/autoscientist-quickstart/)

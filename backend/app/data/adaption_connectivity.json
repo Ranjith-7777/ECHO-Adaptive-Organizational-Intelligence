@@ -1,0 +1,255 @@
+{
+  "observed_at": "2026-12-05T17:13:25.704730+00:00",
+  "http_status": 200,
+  "dataset_id": "4a22533f-69b6-4d52-bcea-9d593a3c7d66",
+  "dataset_status": "succeeded",
+  "dataset_rows": 25,
+  "provider_quality_status": "succeeded",
+  "available_credits": 1249.0,
+  "catalog": [
+    {
+      "id": "google/gemma-3-4b-pt",
+      "methods": [
+        "sft"
+      ],
+      "training_types": [
+        "lora",
+        "full"
+      ]
+    },
+    {
+      "id": "google/gemma-4-31B-it",
+      "methods": [
+        "sft",
+        "dpo"
+      ],
+      "training_types": [
+        "lora",
+        "full"
+      ]
+    },
+    {
+      "id": "google/gemma-4-31B-it-VLM",
+      "methods": [
+        "sft",
+        "dpo"
+      ],
+      "training_types": [
+        "lora"
+      ]
+    },
+    {
+      "id": "openai/gpt-oss-120b",
+      "methods": [
+        "sft",
+        "dpo"
+      ],
+      "training_types": [
+        "lora"
+      ]
+    },
+    {
+      "id": "openai/gpt-oss-20b",
+      "methods": [
+        "sft",
+        "dpo"
+      ],
+      "training_types": [
+        "lora"
+      ]
+    },
+    {
+      "id": "meta-llama/Llama-3.3-70B-Instruct-Reference",
+      "methods": [
+        "sft",
+        "dpo"
+      ],
+      "training_types": [
+        "lora",
+        "full"
+      ]
+    },
+    {
+      "id": "meta-llama/Llama-4-Scout-17B-16E-Instruct",
+      "methods": [
+        "sft",
+        "dpo"
+      ],
+      "training_types": [
+        "lora"
+      ]
+    },
+    {
+      "id": "mistralai/Mixtral-8x7B-Instruct-v0.1",
+      "methods": [
+        "sft",
+        "dpo"
+      ],
+      "training_types": [
+        "lora",
+        "full"
+      ]
+    },
+    {
+      "id": "nvidia/Nemotron-3-Nano-Omni-30B-A3B-Reasoning-BF16",
+      "methods": [
+        "sft",
+        "dpo"
+      ],
+      "training_types": [
+        "lora"
+      ]
+    },
+    {
+      "id": "nvidia/NVIDIA-Nemotron-3-Super-120B-A12B-BF16",
+      "methods": [
+        "sft",
+        "dpo"
+      ],
+      "training_types": [
+        "lora"
+      ]
+    },
+    {
+      "id": "Qwen/Qwen3-4B-Base",
+      "methods": [
+        "sft",
+        "dpo"
+      ],
+      "training_types": [
+        "lora",
+        "full"
+      ]
+    },
+    {
+      "id": "Qwen/Qwen3.5-122B-A10B",
+      "methods": [
+        "sft",
+        "dpo"
+      ],
+      "training_types": [
+        "lora"
+      ]
+    },
+    {
+      "id": "Qwen/Qwen3.5-2B",
+      "methods": [
+        "sft",
+        "dpo"
+      ],
+      "training_types": [
+        "lora",
+        "full"
+      ]
+    },
+    {
+      "id": "Qwen/Qwen3.5-4B",
+      "methods": [
+        "sft",
+        "dpo"
+      ],
+      "training_types": [
+        "lora",
+        "full"
+      ]
+    },
+    {
+      "id": "Qwen/Qwen3.5-9B",
+      "methods": [
+        "sft",
+        "dpo"
+      ],
+      "training_types": [
+        "lora"
+      ]
+    },
+    {
+      "id": "Qwen/Qwen3.6-27B",
+      "methods": [
+        "sft",
+        "dpo"
+      ],
+      "training_types": [
+        "lora",
+        "full"
+      ]
+    },
+    {
+      "id": "Qwen/Qwen3.6-35B-A3B",
+      "methods": [
+        "sft",
+        "dpo"
+      ],
+      "training_types": [
+        "lora"
+      ]
+    }
+  ],
+  "plans": [
+    {
+      "model": "Qwen/Qwen3-4B-Base",
+      "recommended_hyperparams": {
+        "training_type": "lora",
+        "n_epochs": 1.0,
+        "learning_rate": 5e-05,
+        "batch_size": "max",
+        "lora_r": 16.0
+      },
+      "recommendation_status": "returned",
+      "minimum_instruction_rows": 1000,
+      "instruction_example_shape": {
+        "prompt": "instruction plus the authorized source text",
+        "completion": "verified Extraction JSON"
+      },
+      "planned_training_method": "instruction",
+      "proposed_training_type": "lora",
+      "target_augmentation_rows_now": 0,
+      "training_credits_quote": null,
+      "training_minutes_quote": null
+    },
+    {
+      "model": "Qwen/Qwen3.5-4B",
+      "recommended_hyperparams": {
+        "training_type": "lora",
+        "n_epochs": 1.0,
+        "learning_rate": 5e-05,
+        "batch_size": "max",
+        "lora_r": 16.0
+      },
+      "recommendation_status": "returned",
+      "minimum_instruction_rows": 1000,
+      "instruction_example_shape": {
+        "prompt": "instruction plus the authorized source text",
+        "completion": "verified Extraction JSON"
+      },
+      "planned_training_method": "instruction",
+      "proposed_training_type": "lora",
+      "target_augmentation_rows_now": 0,
+      "training_credits_quote": null,
+      "training_minutes_quote": null
+    },
+    {
+      "model": "Qwen/Qwen3.5-2B",
+      "recommended_hyperparams": {
+        "training_type": "lora",
+        "n_epochs": 1.0,
+        "learning_rate": 5e-05,
+        "batch_size": "max",
+        "lora_r": 16.0
+      },
+      "recommendation_status": "returned",
+      "minimum_instruction_rows": 1000,
+      "instruction_example_shape": {
+        "prompt": "instruction plus the authorized source text",
+        "completion": "verified Extraction JSON"
+      },
+      "planned_training_method": "instruction",
+      "proposed_training_type": "lora",
+      "target_augmentation_rows_now": 0,
+      "training_credits_quote": null,
+      "training_minutes_quote": null
+    }
+  ],
+  "launch_supported": false,
+  "reason": "Requires at least 1,000 reviewed instruction rows. Recommendation does not quote training costs."
+}

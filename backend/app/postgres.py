@@ -5,7 +5,7 @@ import psycopg
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
-from .models import Dependency, DocumentRecord, Evaluation, Experience, IntelligenceItem, PremiseRevision, RejectedAlternative
+from .models import Dependency, DocumentRecord, Evaluation, Experience, FeedbackRecord, IntelligenceItem, PremiseRevision, RejectedAlternative
 from .seed import seed
 from .store import MemoryStore
 
@@ -68,12 +68,16 @@ class PostgresRepository:
                 memory.evaluations[evaluation.id] = evaluation
             for row in db.execute("SELECT payload FROM intelligence_items ORDER BY payload->>'created_at', id"):
                 memory.intelligence.append(IntelligenceItem.model_validate(row["payload"]))
+            for row in db.execute("SELECT payload FROM intelligence_feedback"):
+                item = FeedbackRecord.model_validate(row["payload"])
+                memory.feedback[item.id] = item
             for row in db.execute("SELECT payload FROM rejected_alternatives ORDER BY id"):
                 alternative = RejectedAlternative.model_validate(row["payload"])
                 memory.alternatives[alternative.id] = alternative
             for row in db.execute("SELECT payload FROM dependencies ORDER BY source_key, target_id, target_kind"):
                 memory.dependencies.append(Dependency.model_validate(row["payload"]))
 
+            original_feedback = memory.feedback.copy()
             existing = (
                 stored_documents, stored_experiences, stored_premises,
                 set(memory.evaluations), {item.id for item in memory.intelligence},
@@ -100,6 +104,12 @@ class PostgresRepository:
             yield memory
             if write:
                 self._insert_new(db, memory, existing)
+                for item in memory.feedback.values():
+                    if item != original_feedback.get(item.id):
+                        db.execute("""
+                            INSERT INTO intelligence_feedback (id, payload) VALUES (%s,%s)
+                            ON CONFLICT (id) DO UPDATE SET payload = EXCLUDED.payload
+                        """, (item.id, Jsonb(item.model_dump(mode="json"))))
 
     @staticmethod
     def _insert_new(db, memory: MemoryStore, existing) -> None:

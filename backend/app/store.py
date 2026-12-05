@@ -8,6 +8,7 @@ from .models import (
     DocumentRecord,
     Evaluation,
     Experience,
+    FeedbackRecord,
     IntelligenceItem,
     PremiseRevision,
     RejectedAlternative,
@@ -26,6 +27,7 @@ class MemoryStore:
         self.premises: list[PremiseRevision] = []
         self.evaluations: dict[str, Evaluation] = {}
         self.intelligence: list[IntelligenceItem] = []
+        self.feedback: dict[str, FeedbackRecord] = {}
         self.dependencies: list[Dependency] = []
         self.alternatives: dict[str, RejectedAlternative] = {}
         self.vectors: dict[tuple[str, str, str], list[float]] = {}

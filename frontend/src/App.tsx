@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { api } from "./api";
+import { AdaptiveIntelligence, AlertFeedback } from "./Adaptive";
 import type { Citation, Department, EvaluateRequest, Evaluation, IngestRequest, IngestResponse, IntelligenceItem, MemoryDocument, PremiseAnswer, PremiseRevision, Profile, ReplayMetrics, Verdict, Visibility } from "./types";
 
 type Tab = "Workspace" | "Ask ECHO" | "Memory" | "Replay";
@@ -137,6 +138,7 @@ function IntelligenceCard({ item }: { item: IntelligenceItem }) {
       <ul>{item.dependency_paths.map((path) => <li key={path.join(" → ")}>{path.join(" → ")}</li>)}</ul>
     </details>}
     <Evidence citations={item.citations} />
+    <AlertFeedback item={item} />
   </article>;
 }
 
@@ -585,6 +587,7 @@ function Replay() {
         </div>)}</div>
     </> : <div className="replay-empty"><p role="status">{busy ? "Executing the isolated scenarios…" : "Run Replay to see actual outcomes and the cases behind each metric."}</p></div>}
     <AdaptionReplayPanel />
+    <AdaptiveIntelligence />
   </section>;
 }
 

@@ -191,6 +191,7 @@ export interface AdaptionReplayReport {
   observed_dataset_rows?: number | null;
   provider_quality_status?: string | null;
   provider_quality?: { score_before?: number | null; score_after?: number | null } | null;
+  credit_balance_observations?: { before: number | null; current: number };
   model?: string;
   holdout_sha256?: string;
   configuration: string[];
@@ -204,5 +205,34 @@ export interface AdaptionReplayReport {
   };
   baseline?: AdaptionExtractionMetrics;
   enhanced?: AdaptionExtractionMetrics;
+}
+
+export type FeedbackKind = "useful" | "irrelevant" | "incorrect_evidence" | "premise_correction" | "missing_experience" | "corrected_explanation";
+
+export interface FeedbackInput {
+  kind: FeedbackKind;
+  explanation: string;
+  evidence?: { document_id: string; quote: string };
+  premise?: { key: string; value: number | boolean; unit: string | null; evidence_span: string };
+}
+
+export interface FeedbackQueue {
+  can_review: boolean;
+  items: { id: string; kind: FeedbackKind; status: "pending" | "approved" | "rejected";
+    original_prediction: IntelligenceItem; correction: { explanation: string; premise?: FeedbackInput["premise"] }; evidence: Citation[] }[];
+}
+
+export interface AdaptiveDashboard {
+  feedback: Partial<Record<"pending" | "approved" | "rejected", number>>;
+  candidates: { pending: number; approved: number };
+  configuration: string;
+  promoted_version: string | null;
+  model: string | null;
+  history: AdaptionReplayReport[];
+  dataset_versions: { version: string; rows: number; status: string; dataset_id?: string | null; run_id?: string | null }[];
+  connection: { http_status: number; observed_at: string; available_credits: number | null } | null;
+  benchmark: { cases: number; model: string; decoding: string; arms: Record<string,
+    AdaptionExtractionMetrics & { name: string; raw_schema_valid_rows: number; true_abstentions: number; negative_rows: number }
+  > } | null;
 }
 

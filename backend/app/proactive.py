@@ -165,6 +165,7 @@ def proposal_brief(store, actor, request, providers, evaluation=None, source=Non
                                     if is_bridge else "Verify whether the proposal prevents the historical failure."),
                     retrieval=retrieval if key in semantic and not known_retry and len(shared) < 3 else "deterministic",
                     severity="review" if is_bridge else "warning", personal=True,
+                    prediction_model=getattr(embedder, "model", None) if key in semantic and not known_retry and len(shared) < 3 else None,
                     **trigger_fields,
                 ))
                 break
@@ -179,6 +180,7 @@ def proposal_brief(store, actor, request, providers, evaluation=None, source=Non
             recommendation=(evaluation.questions[0].prompt if evaluation.questions else evaluation.advisory_question)
             or "Review the applicable Guard checks.",
             severity="warning", retrieval=evaluation.retrieval or "deterministic", personal=True, **trigger_fields,
+            prediction_model=getattr(providers.llm, "model", None) if evaluation.advisory else None,
         ))
     stop_words = {"a", "an", "of", "to", "in", "our", "new"}
     proposal_terms = tokens(request.text) - stop_words

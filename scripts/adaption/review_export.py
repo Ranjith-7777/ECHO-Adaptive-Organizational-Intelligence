@@ -9,7 +9,7 @@ import re
 
 from pydantic import ValidationError
 
-from dataset import OUTPUT, inspect_output, read_rows, sha
+from dataset import OUTPUT, inspect_output, read_rows, sha, validate
 from evaluate import export_rows
 from app.generation import EXTRACTION_SCHEMA, Extraction, canonical_premise
 from app.registry import PREMISE_REGISTRY
@@ -107,10 +107,22 @@ def review(row, original, completion_column):
     return actual, None, changes
 
 
-def build_pack(path, dataset_id, run_id, source_column, completion_column):
+def build_pack(path, dataset_id, run_id, source_column, completion_column, training_path=None):
     if completion_column in {"output", "original_completion"}:
         raise ValueError("Specify the Adaption-generated completion column, not the original target")
-    training = read_rows(OUTPUT / "train.jsonl")
+    training_path = training_path or OUTPUT / "train.jsonl"
+    training = read_rows(training_path)
+    validate(training)
+    from benchmark_adaptive import independent
+    from corpus import HOLDOUT
+    from app.evidence import normalize
+
+    reserved = {normalize(row["input"]).casefold() for row in independent()}
+    reserved.update(normalize(row[2]).casefold() for row in HOLDOUT)
+    for row in training:
+        source = normalize(row["input"]).casefold()
+        if not source or any(source in item or item in source for item in reserved):
+            raise ValueError("Training contains held-out or development source text")
     by_source = {row["input"]: row for row in training}
     accepted = []
     rejected = []
@@ -137,6 +149,7 @@ def build_pack(path, dataset_id, run_id, source_column, completion_column):
                          "mechanism": original["mechanism"]})
     return {
         "schema_version": EXTRACTION_SCHEMA, "dataset_id": dataset_id, "run_id": run_id,
+        "source_training_sha256": sha(training_path),
         "reviewed_at": datetime.now(timezone.utc).isoformat(), "export_sha256": sha(path),
         "validation": {"original_rows": len(training), "adapted_rows": len(accepted) + len(rejected),
                        "accepted_rows": len(accepted), "rejected_rows": len(rejected),
@@ -155,8 +168,12 @@ def main():
     parser.add_argument("--source-column", default="input")
     parser.add_argument("--completion-column", default="enhanced_completion")
     parser.add_argument("--output", required=True, type=Path)
+    parser.add_argument("--training", type=Path, help="Use the versioned JSONL when reviewing a new lifecycle export.")
+    parser.add_argument("--training-sha256")
     args = parser.parse_args()
-    pack = build_pack(args.export, args.dataset_id, args.run_id, args.source_column, args.completion_column)
+    if args.training and sha(args.training) != args.training_sha256:
+        parser.error("A custom training file must match the approved --training-sha256")
+    pack = build_pack(args.export, args.dataset_id, args.run_id, args.source_column, args.completion_column, args.training)
     with args.output.open("x", encoding="utf-8") as stream:
         json.dump(pack, stream, ensure_ascii=False, indent=2)
         stream.write("\n")

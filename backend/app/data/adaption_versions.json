@@ -1,0 +1,13 @@
+{
+  "observed_at": "2026-12-05T17:17:32.955239+00:00",
+  "versions": [
+    {
+      "version": "61b3f1bcf8da7071745473a09d2b77acfe234998d62ac06a674ce024e6f5dcd0",
+      "rows": 25,
+      "status": "prepared locally",
+      "dataset_id": null,
+      "run_id": null,
+      "estimated_credits": null
+    }
+  ]
+}

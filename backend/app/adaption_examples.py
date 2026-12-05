@@ -65,7 +65,7 @@ def signals(text):
     return words, concepts
 
 
-def select_examples(document, examples, limit=2):
+def select_examples(document, examples, limit=2, *, selective=False):
     words, concepts = signals(document)
     ranking = []
     for example in examples:
@@ -75,7 +75,13 @@ def select_examples(document, examples, limit=2):
         overlap = 3 * len(concepts & source_concepts) + len(words & source_words)
         if overlap >= 2:
             ranking.append((-overlap, example.row_id, example))
-    return [item[2] for item in sorted(ranking)[:limit]]
+    ordered = [item[2] for item in sorted(ranking)]
+    if not selective or not ordered:
+        return ordered[:limit]
+    top = ordered[0]
+    focused = [item for item in ordered[1:] if item.mechanism == top.mechanism and bool(item.target) != bool(top.target)]
+    contrasted = [item for item in ordered[1:] if bool(item.target) != bool(top.target)]
+    return [top, *(focused or contrasted or ordered[1:])[:max(0, limit - 1)]]
 
 
 def replay_report():

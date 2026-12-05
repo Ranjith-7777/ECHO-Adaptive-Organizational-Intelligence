@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
+import { AlertFeedback } from "./Adaptive";
 
 const fetchMock = vi.fn<typeof fetch>();
 const citation = {
@@ -71,6 +72,21 @@ afterEach(() => {
 });
 
 describe("ECHO shell", () => {
+  it("submits a useful mark to the alert feedback API and shows pending review", async () => {
+    fetchMock.mockResolvedValueOnce(reply({ id: "feedback-fixture", status: "pending" }));
+    render(<AlertFeedback item={{ id: "fixture-alert", mechanism: "BRIDGE", title: "Fixture",
+      detail: "Fixture detail", citations: [], affected_ids: [] }} />);
+    fireEvent.click(screen.getByText("Give feedback"));
+    change("Explanation", "The cited solution matches this case.");
+    click("Submit feedback");
+    expect(await screen.findByRole("status")).toHaveTextContent("Feedback saved · pending");
+    const [url, options] = fetchMock.mock.lastCall!;
+    expect(String(url)).toContain("/api/intelligence/fixture-alert/feedback");
+    expect(JSON.parse(String(options?.body))).toEqual({
+      kind: "useful", explanation: "The cited solution matches this case.",
+    });
+  });
+
   it("shows the decision workspace and closed navigation", () => {
     render(<App />);
     expect(screen.getByRole("heading", { name: "Decision workspace" })).toBeInTheDocument();

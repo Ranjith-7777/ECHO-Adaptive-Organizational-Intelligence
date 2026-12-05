@@ -63,6 +63,11 @@ CREATE TABLE IF NOT EXISTS intelligence_items (
   payload jsonb NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS intelligence_feedback (
+  id text PRIMARY KEY,
+  payload jsonb NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS rejected_alternatives (
   id text PRIMARY KEY,
   payload jsonb NOT NULL
