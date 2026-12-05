@@ -90,6 +90,13 @@ class PostgresRepository:
                 """, (str(vector), ids, model, len(vector), representation))]
 
             memory.vector_search = vector_search
+            def vector_inventory(ids, model):
+                return {(row["document_id"], row["representation"]) for row in db.execute("""
+                    SELECT document_id, representation FROM semantic_embeddings
+                    WHERE document_id = ANY(%s) AND model = %s
+                """, (ids, model))}
+
+            memory.vector_inventory = vector_inventory
             yield memory
             if write:
                 self._insert_new(db, memory, existing)

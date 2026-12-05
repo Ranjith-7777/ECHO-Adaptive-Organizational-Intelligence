@@ -1,4 +1,4 @@
-import type { Department, EvaluateRequest, Evaluation, IngestRequest, IngestResponse, IntelligenceItem, MemoryDocument, PremiseAnswer, Profile, ReplayMetrics } from "./types";
+import type { Department, EvaluateRequest, Evaluation, IngestRequest, IngestResponse, IntelligenceItem, MemoryDocument, PremiseAnswer, Profile, ProviderStatus, ReplayMetrics } from "./types";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:8000";
 
@@ -35,6 +35,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 export const api = {
   authConfig: () => request<{ google_client_id: string | null; demo_enabled: boolean }>("/api/auth/config"),
+  aiStatus: () => request<{ generation: ProviderStatus; embedding: ProviderStatus; semantic_index_available: boolean }>("/api/ai/status"),
   profile: () => request<Profile>("/api/auth/me"),
   challenge: () => request<{ nonce: string }>("/api/auth/google/challenge", { method: "POST" }),
   googleLogin: (credential: string) => request<Profile>("/api/auth/google", {
@@ -54,9 +55,9 @@ export const api = {
     method: "POST",
     body: JSON.stringify(payload),
   }),
-  ask: (question: string, previous_question?: string) => request<{ answer: string; citations: Evaluation["citations"]; follow_ups: string[]; abstained: boolean; mode: "deterministic" | "llm" }>("/api/ask", {
+  ask: (question: string, previous_questions: string[] = [], as_of?: string) => request<{ answer: string; citations: Evaluation["citations"]; follow_ups: string[]; abstained: boolean; mode: "deterministic" | "llm"; retrieval: string }>("/api/ask", {
     method: "POST",
-    body: JSON.stringify({ question, previous_question }),
+    body: JSON.stringify({ question, previous_questions, as_of }),
   }),
   ingest: (payload: IngestRequest) => request<IngestResponse>("/api/documents/ingest", {
     method: "POST",

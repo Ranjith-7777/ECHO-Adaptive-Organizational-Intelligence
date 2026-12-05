@@ -89,6 +89,17 @@ CREATE TABLE IF NOT EXISTS semantic_embeddings (
 );
 CREATE INDEX IF NOT EXISTS semantic_embeddings_model_idx
   ON semantic_embeddings(model, dimensions, representation, document_id);
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint
+    WHERE conname = 'semantic_embeddings_representation_v2' AND conrelid = 'semantic_embeddings'::regclass
+  ) THEN
+    ALTER TABLE semantic_embeddings DROP CONSTRAINT IF EXISTS semantic_embeddings_representation_check;
+    ALTER TABLE semantic_embeddings ADD CONSTRAINT semantic_embeddings_representation_v2
+      CHECK (representation IN ('problem', 'action', 'mechanism'));
+  END IF;
+END $$;
 
 CREATE TABLE IF NOT EXISTS organizations (
   id text PRIMARY KEY, name text NOT NULL, created_at timestamptz NOT NULL DEFAULT now()

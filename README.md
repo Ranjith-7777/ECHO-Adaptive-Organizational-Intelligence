@@ -27,6 +27,7 @@ Compose exposes the database on loopback port 55432 by default. Set `ECHO_DB_POR
 To exercise the restart and historical-cutoff test, point `ECHO_TEST_DATABASE_URL` at a disposable PostgreSQL database with pgvector available, then run the backend suite.
 
 For separate developer workflows, see [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
+For local Ollama or hosted generation and semantic retrieval, see [AI provider setup](docs/AI_PROVIDERS.md).
 
 ## Test
 

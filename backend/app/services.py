@@ -85,6 +85,7 @@ def ingest(store: MemoryStore, engine: ReasoningEngine, request: IngestRequest, 
         if doc.model_dump(include=metadata.keys()) == metadata and (
             not actor or actor.organization_id == LEGACY or doc.owner_user_id == actor.name
         ):
+            index_document(store, doc, providers.embedder)
             return IngestResponse(document=doc, extracted_premises=[
                 item for item in store.premises if item.evidence and item.evidence.document_id == doc.id
             ], intelligence=[item for item in store.intelligence if any(c.document_id == doc.id for c in item.citations)],
@@ -204,10 +205,13 @@ def ask(store: MemoryStore, request: AskRequest, providers: ProviderBundle) -> A
                 if (not request.project or doc.project.casefold() == request.project.casefold())
                 and (not request.environment or doc.environment == request.environment)
                 and (not request.resource or doc.resource == request.resource)]
-    query = " ".join(filter(None, (request.previous_question, request.question)))
+    context = [question[:400] for question in request.previous_questions]
+    if request.previous_question:
+        context = [*context, request.previous_question[:400]][-3:]
+    query = " ".join((request.question, *context[-2:]))
     ranked, retrieval = rank_documents(store, eligible, query, providers.embedder)
     follow_up = "which premise" in request.question.casefold()
-    if not ranked and follow_up and not request.previous_question:
+    if not ranked and follow_up and not context:
         choices = [exp.citations[0].document_id for exp in store.experiences.values()
                    if exp.premise_keys and exp.citations and exp.citations[0].document_id in eligible]
         ranked = list(dict.fromkeys(choices)) if len(set(choices)) == 1 else []
@@ -224,14 +228,14 @@ def ask(store: MemoryStore, request: AskRequest, providers: ProviderBundle) -> A
                  and p.valid_from <= cutoff and (p.valid_to is None or cutoff < p.valid_to)]
         spans.extend(c.quote for exp in store.experiences.values() for c in exp.citations if c.document_id == key)
         spans.append(doc.content[:900])
-        excerpts[key] = list(dict.fromkeys(spans))[:8]
+        excerpts[key] = [span[:450] for span in list(dict.fromkeys(spans))[:4]] + [doc.content[:900]]
     suggestions = ["Which premise made this experience applicable?", "What changed after this outcome?"]
     excerpts = {key: spans for key, spans in excerpts.items() if store.documents[key].share_with_provider}
     if excerpts and providers.llm_name != "disabled":
         generated = structured(providers.llm, GeneratedAnswer,
             "Answer the question from the evidence only. Each significant claim must cite the exact supporting span "
             "and document ID. Prior question is context only. Return an empty claims array if evidence is insufficient.",
-            {"question": request.question, "previous_question": request.previous_question, "evidence": excerpts})
+            {"question": request.question, "previous_questions": context, "as_of": cutoff.isoformat(), "evidence": excerpts})
         if generated is not None:
             claims = []
             for claim in generated.claims:
@@ -255,9 +259,8 @@ def ask(store: MemoryStore, request: AskRequest, providers: ProviderBundle) -> A
                 citations = list({(c.document_id, c.quote): c for claim in claims for c in claim.citations}.values())
                 return AskResponse(answer=" ".join(claim.text for claim in claims), claims=claims,
                                    citations=citations, follow_ups=suggestions, mode="llm", retrieval=retrieval)
-            if not generated.claims:
-                return AskResponse(answer="The retrieved evidence does not answer this question.", citations=[],
-                                   follow_ups=suggestions, abstained=True, mode="llm", retrieval=retrieval)
+            return AskResponse(answer="The retrieved evidence did not support a verified answer.", citations=[],
+                               follow_ups=suggestions, abstained=True, mode="llm", retrieval=retrieval)
     claims = []
     for key in ranked[:3]:
         doc = store.documents[key]

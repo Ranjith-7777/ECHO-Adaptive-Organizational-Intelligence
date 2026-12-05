@@ -57,4 +57,5 @@ def authorized_view(store: MemoryStore, actor: Identity, cutoff: datetime | None
     view.dependencies = [value for value in store.dependencies if supported(value.citation)]
     view.vectors = store.vectors
     view.vector_search = store.vector_search
+    view.vector_inventory = store.vector_inventory
     return view

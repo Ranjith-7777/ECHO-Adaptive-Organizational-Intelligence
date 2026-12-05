@@ -80,3 +80,5 @@ textarea:focus, input:focus { border-color:#70a78e; box-shadow:0 0 0 4px rgba(66
 .memory-list small { display:block; margin:4px 0; color:var(--muted); }
 .source-text { white-space:pre-wrap; overflow-wrap:anywhere; font:inherit; }
 @media (max-width:500px) { .account { gap:5px; } .account strong { display:none; } .account img, .account-initial { width:24px; height:24px; } }
+.ask-filters { display:flex; flex-wrap:wrap; align-items:center; gap:12px; margin:0 0 16px; }
+.workspace-overviews { display:grid; grid-template-columns:repeat(auto-fit,minmax(240px,1fr)); gap:12px; }

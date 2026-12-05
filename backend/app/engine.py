@@ -59,20 +59,31 @@ class ReasoningEngine:
     ) -> Evaluation:
         values = extract_numbers(request)
         mode = "deterministic"
+        actions: list[str] = []
+        assumptions: list[str] = []
+        advisory = advisory_question = retrieval = None
         if self.providers and self.providers.llm_name != "disabled":
             from .evidence import normalize
             from .generation import DraftInterpretation, canonical_premise, structured, supports_number
 
             interpretation = structured(self.providers.llm, DraftInterpretation,
-                "Extract explicit proposal quantities only from the draft. Use db.max_connections only for a "
+                "Extract proposed actions, explicit assumptions, missing information and explicit quantities from the draft. "
+                "Quote complete exact evidence spans for actions and assumptions. Use db.max_connections only for a "
                 "database ceiling, service.replica_count, service.connections_per_replica, api.expected_request_rate, "
                 "api.rate_limit, project.estimated_cost, or project.budget_cap. Quote the quantity and its unit. "
                 "Do not infer unstated values, decisions or thresholds.",
-                {"draft": request.text})
+                {"draft": request.text[:6000]})
             fields = {"service.replica_count": "replica_count", "service.connections_per_replica": "connections_per_replica",
                       "workload.request_rate": "request_rate", "api.rate_limit": "rate_limit",
                       "proposal.monthly_cost": "monthly_cost", "budget.monthly_cap": "budget_cap"}
             if interpretation:
+                actions = [item.evidence_span for item in interpretation.actions
+                           if normalize(item.evidence_span) and normalize(item.evidence_span) in normalize(request.text)]
+                assumptions = [item.evidence_span for item in interpretation.assumptions
+                               if normalize(item.evidence_span) and normalize(item.evidence_span) in normalize(request.text)]
+                advisory_question = next((item for item in interpretation.missing_information if item.strip()), None)
+                if actions or assumptions or advisory_question:
+                    mode = "llm_assisted"
                 for item in interpretation.premises:
                     canonical = canonical_premise(item)
                     if not canonical or not supports_number(item) or not normalize(item.evidence_span) in normalize(request.text):
@@ -113,7 +124,7 @@ class ReasoningEngine:
         if replicas is not None and per_replica is not None:
             comparable = True
             experience = self.store.find_experience(CONNECTION_CEILING, request.service, as_of)
-            if self.providers and self.providers.embedding_name == "openai_compatible":
+            if self.providers and self.providers.embedding_name in {"openai_compatible", "ollama"}:
                 from .retrieval import rank_documents
 
                 candidates = {exp.citations[0].document_id: exp for exp in self.store.experiences.values()
@@ -121,7 +132,7 @@ class ReasoningEngine:
                               and exp.service.casefold() == request.service.casefold()
                               and exp.environment in (None, request.environment)
                               and exp.known_at <= as_of and (exp.event_date is None or exp.event_date <= as_of)}
-                ranked, _ = rank_documents(self.store, candidates, request.text, self.providers.embedder)
+                ranked, retrieval = rank_documents(self.store, candidates, request.text[:3000], self.providers.embedder)
                 if ranked:
                     experience = candidates[ranked[0]]
             historical = None
@@ -198,6 +209,38 @@ class ReasoningEngine:
                     blocking = blocking or not passed
                     checks.append(RuleCheck(family=family, expression=expression, observed=str(left), threshold=str(right), passed=passed))
 
+        if self.providers and self.providers.llm_name != "disabled":
+            from .evidence import normalize, verified_citation
+            from .generation import GuardAdvisory, Support, structured
+            from .retrieval import rank_documents
+
+            candidates = {doc.id: doc for doc in self.store.documents.values()
+                          if doc.share_with_provider and doc.doc_date <= as_of and doc.uploaded_at <= as_of
+                          and doc.environment in (None, request.environment)
+                          and doc.analysis and (doc.analysis.get("failure_mechanism") or doc.analysis.get("problem"))}
+            ranked, provider_retrieval = rank_documents(self.store, candidates, request.text[:3000], self.providers.embedder)
+            excerpts = {key: candidates[key].content[:1400] for key in ranked[:2]}
+            if excerpts:
+                retrieval = provider_retrieval
+                result = structured(self.providers.llm, GuardAdvisory,
+                    "Select one relevant historical failure mechanism, if any. State what happened historically. "
+                    "Cite an exact source quote and document ID. Propose a short question about what the current draft "
+                    "should verify. Do not predict failure, give a verdict or invent facts about the draft.",
+                    {"draft": request.text[:3500], "evidence": excerpts})
+                if result and result.precedent:
+                    precedent = result.precedent
+                    sources = [verified_citation(candidates[ref.document_id], ref.evidence_span)
+                               for ref in precedent.sources if ref.document_id in excerpts
+                               and normalize(ref.evidence_span) in normalize(excerpts[ref.document_id])]
+                    if all(sources) and len(sources) == len(precedent.sources):
+                        support = structured(self.providers.llm, Support,
+                            "Are all historical facts in the claim explicitly supported by the quotes?",
+                            {"claim": precedent.text, "quotes": [source.quote for source in sources]})
+                        if support and support.supported:
+                            advisory = precedent.text
+                            advisory_question = result.question or advisory_question
+                            citations.extend(sources)
+                            mode = "llm_assisted"
         citations = list({(c.document_id, c.locator, c.quote): c for c in citations}.values())
         if not comparable:
             verdict, summary = Verdict.SILENT, "No supported risk rule matched this draft."
@@ -210,7 +253,9 @@ class ReasoningEngine:
         else:
             verdict, summary = Verdict.CLEAR, "The evaluated constraints pass under the current premises."
         evaluation = Evaluation(request=request, verdict=verdict, summary=summary + history_context, checks=checks,
-                                questions=questions, citations=citations, matched_experience_ids=matched, mode=mode)
+                                questions=questions, citations=citations, matched_experience_ids=matched, mode=mode,
+                                proposed_actions=actions, assumptions=assumptions, advisory=advisory,
+                                advisory_question=advisory_question, retrieval=retrieval)
         if record:
             self.store.evaluations[evaluation.id] = evaluation
         return evaluation

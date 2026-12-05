@@ -1,4 +1,3 @@
-import os
 from contextlib import asynccontextmanager, contextmanager
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
@@ -30,6 +29,7 @@ from .registry import PREMISE_ALIASES, PREMISE_REGISTRY
 from .seed import seed
 from .services import ask, ingest
 from .routing import route_revision_impacts
+from .retrieval import model_id
 from .store import store
 
 
@@ -135,10 +135,33 @@ def provider_health():
     llm = providers.llm
     configured = isinstance(llm, OpenAICompatibleProvider)
     return {"provider": providers.llm_name, "model_configured": configured,
-            "credential_present": configured and bool(os.getenv(llm.api_key_env)),
+            "credential_present": configured and llm.credential_present,
             "successful_call_observed": configured and llm.last_success,
             "last_latency_ms": getattr(llm, "last_latency_ms", None),
             "last_total_tokens": getattr(llm, "last_total_tokens", None)}
+
+
+def provider_status(adapter, name, fallback):
+    if isinstance(adapter, OpenAICompatibleProvider):
+        state = adapter.last_status if adapter.credential_present else "unavailable"
+        return {"provider": name, "model": adapter.model, "state": state,
+                "last_success_at": adapter.last_success_at, "last_operation": adapter.last_operation,
+                "latency_ms": adapter.last_latency_ms, "tokens": adapter.last_total_tokens,
+                "successful_calls": adapter.successful_calls, "reported_tokens": adapter.reported_tokens,
+                "fallback": fallback}
+    return {"provider": name, "model": None, "state": "fallback", "fallback": fallback}
+
+
+@app.get("/api/ai/status")
+def ai_status(actor: Identity = Depends(identity)):
+    embedder = providers.embedder
+    with records(actor) as memory:
+        approved = [doc.id for doc in memory.documents.values() if doc.share_with_provider]
+        indexed = bool(approved and isinstance(embedder, OpenAICompatibleProvider)
+                       and memory.vector_inventory and memory.vector_inventory(approved, model_id(embedder)))
+    return {"generation": provider_status(providers.llm, providers.llm_name, "deterministic"),
+            "embedding": provider_status(embedder, providers.embedding_name, "local hash"),
+            "semantic_index_available": indexed}
 
 
 @app.post("/api/guard/evaluate", response_model=Evaluation)

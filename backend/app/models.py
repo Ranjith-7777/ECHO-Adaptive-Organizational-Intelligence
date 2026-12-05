@@ -187,6 +187,11 @@ class Evaluation(Ownership):
     draft_answers: dict[str, PremiseRevision] = Field(default_factory=dict)
     answer_provenance: Literal["user_assertion", "verified_document"] | None = None
     mode: Literal["deterministic", "llm_assisted"] = "deterministic"
+    proposed_actions: list[str] = Field(default_factory=list)
+    assumptions: list[str] = Field(default_factory=list)
+    advisory: str | None = None
+    advisory_question: str | None = None
+    retrieval: str | None = None
 
 
 class PremiseAnswer(BaseModel):
@@ -238,6 +243,7 @@ class AskRequest(BaseModel):
     resource: str | None = None
     as_of: AwareDatetime | None = None
     previous_question: str | None = Field(default=None, max_length=1000)
+    previous_questions: list[str] = Field(default_factory=list, max_length=3)
     question: str = Field(min_length=3, max_length=1000)
 
 

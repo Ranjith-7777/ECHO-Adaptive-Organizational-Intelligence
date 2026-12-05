@@ -30,6 +30,7 @@ class MemoryStore:
         self.alternatives: dict[str, RejectedAlternative] = {}
         self.vectors: dict[tuple[str, str, str], list[float]] = {}
         self.vector_search = None
+        self.vector_inventory = None
 
     def add_revision(self, revision: PremiseRevision) -> PremiseRevision:
         with self.lock:

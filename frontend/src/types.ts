@@ -102,6 +102,22 @@ export interface Evaluation {
   citations: Citation[];
   answered_revision_id?: string | null;
   answer_provenance?: "user_assertion" | "verified_document" | null;
+  advisory?: string | null;
+  advisory_question?: string | null;
+  proposed_actions?: string[];
+  assumptions?: string[];
+}
+
+export interface ProviderStatus {
+  provider: string;
+  model: string | null;
+  state: "configured" | "connected" | "unavailable" | "fallback";
+  fallback: string;
+  last_operation?: string | null;
+  last_success_at?: string | null;
+  latency_ms?: number | null;
+  tokens?: number | null;
+  successful_calls?: number;
 }
 
 export interface IntelligenceItem {

@@ -5,23 +5,39 @@ from .providers import LocalHashEmbedder, OpenAICompatibleProvider, cosine
 
 
 def model_id(embedder):
-    return f"{embedder.base_url}|{embedder.model}|{embedder.dimensions}"
+    suffix = "|nomic-search-v1" if embedder.model.startswith("nomic-embed-text") else ""
+    return f"{embedder.base_url}|{embedder.model}|{embedder.dimensions}{suffix}"
 
 
 def index_document(store, document, embedder):
     if not document.share_with_provider or not isinstance(embedder, OpenAICompatibleProvider):
-        return
+        return False
     analysis = document.analysis or {}
     problem = " ".join(analysis[key]["evidence_span"] for key in ("problem", "trigger", "failure_mechanism")
                        if analysis.get(key))
     action = " ".join(item["evidence_span"] for item in analysis.get("actions", []))
+    mechanism = " ".join(analysis[key]["evidence_span"] for key in ("failure_mechanism", "solution_mechanism")
+                         if analysis.get(key))
+    model = model_id(embedder)
+    existing = store.vector_inventory([document.id], model) if store.vector_inventory else set()
+    sources = {"problem": problem or document.content, "action": action or document.content}
+    if mechanism:
+        sources["mechanism"] = mechanism
+    prefix = "search_document: " if embedder.model.startswith("nomic-embed-text") else ""
     vectors = {}
+    computed = {}
     try:
-        for kind, source in (("problem", problem or document.content), ("action", action or document.content)):
-            vectors[(document.id, kind, model_id(embedder))] = embedder.embed(source[:8000])
+        for kind, source in sources.items():
+            key = (document.id, kind, model)
+            if (document.id, kind) not in existing and key not in store.vectors:
+                text = prefix + source[:6000]
+                if text not in computed:
+                    computed[text] = embedder.embed(text)
+                vectors[key] = computed[text]
     except PROVIDER_ERRORS:
-        return
+        return False
     store.vectors.update(vectors)
+    return True
 
 
 def tokens(text):
@@ -45,10 +61,13 @@ def rank_documents(store, document_ids, question, embedder):
     mode = "local_hash"
     if isinstance(embedder, OpenAICompatibleProvider):
         published = [doc.id for doc in documents if doc.share_with_provider]
+        model = model_id(embedder)
+        if store.vector_inventory and published:
+            inventory = store.vector_inventory(published, model)
+            published = sorted({key for key, _ in inventory})
         try:
-            query = embedder.embed(question) if published else []
-            model = model_id(embedder)
-            for kind in ("problem", "action"):
+            query = list(embedder.embed_query(question)) if published else []
+            for kind in ("problem", "action", "mechanism"):
                 if store.vector_search and published:
                     hits = store.vector_search(query, model, published, kind)
                 else:
@@ -68,4 +87,4 @@ def rank_documents(store, document_ids, question, embedder):
     for ranking in rankings:
         for rank, key in enumerate(ranking, 1):
             scores[key] = scores.get(key, 0) + 1 / (60 + rank)
-    return sorted(scores, key=lambda key: (-scores[key], key)), mode
+    return sorted(scores, key=lambda key: (-scores[key], key))[:12], mode

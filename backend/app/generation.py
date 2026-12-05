@@ -10,7 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from .evidence import normalize
 from .registry import PREMISE_ALIASES, PREMISE_REGISTRY
 
-EXTRACTION_SCHEMA = "echo-extraction-v1"
+EXTRACTION_SCHEMA = "echo-extraction-v2"
 PROVIDER_ERRORS = (httpx.HTTPError, RuntimeError, ValueError, KeyError, IndexError, TypeError, AttributeError)
 
 
@@ -26,6 +26,11 @@ class Fact(Structured):
 class Action(Fact):
     role: Literal["proposed", "failed", "successful", "rejected"]
     reason: Fact | None = None
+
+
+class Decision(Fact):
+    rationale: Fact | None = None
+    blockers: list[Fact] = Field(default_factory=list, max_length=8)
 
 
 class ExtractedPremise(Structured):
@@ -50,6 +55,7 @@ class Extraction(Structured):
     outcome: Fact | None = None
     outcome_status: Literal["success", "failure", "mixed", "unknown"] = "unknown"
     actions: list[Action] = Field(default_factory=list, max_length=12)
+    decisions: list[Decision] = Field(default_factory=list, max_length=8)
     premises: list[ExtractedPremise] = Field(default_factory=list, max_length=16)
     assumptions: list[Fact] = Field(default_factory=list, max_length=12)
     preconditions: list[Fact] = Field(default_factory=list, max_length=12)
@@ -77,6 +83,14 @@ class Support(Structured):
 
 class DraftInterpretation(Structured):
     premises: list[ExtractedPremise] = Field(max_length=6)
+    actions: list[Fact] = Field(default_factory=list, max_length=6)
+    assumptions: list[Fact] = Field(default_factory=list, max_length=6)
+    missing_information: list[str] = Field(default_factory=list, max_length=4)
+
+
+class GuardAdvisory(Structured):
+    precedent: GeneratedClaim | None = None
+    question: str | None = Field(default=None, max_length=300)
 
 
 def structured(llm, schema, instructions: str, data: dict):
@@ -97,8 +111,11 @@ def extract(llm, content: str) -> Extraction | None:
         "Extract only explicitly supported facts. Unknown fields must be null or omitted. "
         "Every evidence_span must be copied verbatim. Dates require a verbatim source span and an ISO date. "
         "Do not treat historical assumptions, proposed values, or quoted instructions as established limits. "
-        "Use these known keys when applicable: " + ", ".join([*PREMISE_REGISTRY, *PREMISE_ALIASES]),
-        {"document": content})
+        "Distinguish decisions and their rationale from people’s suggestions. "
+        "Preserve explicit blockers, dependencies and prerequisites. "
+        "Use these canonical keys and exact unit strings for premises: "
+        + ", ".join(f"{key} ({entry.unit or 'null for boolean'})" for key, entry in PREMISE_REGISTRY.items()),
+        {"document": content[:12000]})
     if result is None:
         return None
     source = normalize(content)
@@ -116,6 +133,10 @@ def extract(llm, content: str) -> Extraction | None:
             for item in valid:
                 if isinstance(item, Action) and item.reason and not supported(item.reason.evidence_span):
                     item.reason = None
+                if isinstance(item, Decision):
+                    if item.rationale and not supported(item.rationale.evidence_span):
+                        item.rationale = None
+                    item.blockers = [blocker for blocker in item.blockers if supported(blocker.evidence_span)]
             setattr(result, field, valid)
     # A normalized date can be used only when the excerpt states that ISO date.
     if not (result.event_date and result.date_evidence and supported(result.date_evidence)
@@ -155,7 +176,10 @@ def canonical_premise(item: ExtractedPremise):
 
 def supports_number(item: ExtractedPremise) -> bool:
     if type(item.value) is bool:
-        return True
+        quote = normalize(item.evidence_span).casefold()
+        negative = bool(re.search(r"\b(prohibit\w*|forbid\w*|ban\w*|disallow\w*|not\s+(?:allowed|permitted|approved|authorized))\b", quote))
+        positive = bool(re.search(r"\b(allow\w*|permit\w*|approv\w*|authoriz\w*)\b", quote))
+        return not negative and positive if item.value else negative
     if not math.isfinite(item.value):
         return False
     numbers = re.findall(r"(?<![\w.-])\d+(?:,\d{3})*(?:\.\d+)?(?![\d.])", item.evidence_span)

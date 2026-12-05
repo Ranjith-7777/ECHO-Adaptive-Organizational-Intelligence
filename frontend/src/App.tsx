@@ -219,6 +219,13 @@ function Workspace({ uploads }: { uploads: IngestResponse[] }) {
           busy={pending !== null} onAnswer={answer}
         />}
         {evaluation.answer_provenance === "user_assertion" && <p>Uses a draft-only user assertion.</p>}
+        {evaluation.advisory && <p><strong>Historical advisory</strong> {evaluation.advisory}</p>}
+        {evaluation.advisory_question && <p><strong>Consider verifying</strong> {evaluation.advisory_question}</p>}
+        {!!(evaluation.proposed_actions?.length || evaluation.assumptions?.length) && <details>
+          <summary>Draft interpretation</summary>
+          {evaluation.proposed_actions?.map((action, index) => <p key={index}>Action: {action}</p>)}
+          {evaluation.assumptions?.map((assumption, index) => <p key={index}>Assumption: {assumption}</p>)}
+        </details>}
         <Evidence citations={evaluation.citations} />
       </>}
     </aside>
@@ -230,16 +237,17 @@ function Ask() {
   const [result, setResult] = useState<Awaited<ReturnType<typeof api.ask>> | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [answeredQuestion, setAnsweredQuestion] = useState("");
-  async function submit(nextQuestion = question, previousQuestion?: string) {
+  const [history, setHistory] = useState<string[]>([]);
+  const [asOf, setAsOf] = useState("");
+  async function submit(nextQuestion = question) {
     if (busy) return;
     setBusy(true);
     setResult(null);
     setError("");
     try {
       setQuestion(nextQuestion);
-      setResult(await api.ask(nextQuestion, previousQuestion));
-      setAnsweredQuestion(nextQuestion);
+      setResult(await api.ask(nextQuestion, history, asOf ? new Date(`${asOf}T23:59:59.999Z`).toISOString() : undefined));
+      setHistory((items) => [...items, nextQuestion].slice(-3));
     }
     catch (err) { setError(errorMessage(err, "Could not ask ECHO.")); }
     finally { setBusy(false); }
@@ -247,8 +255,12 @@ function Ask() {
   return <section className="page-card narrow">
     <div className="eyebrow">CITED ORGANIZATIONAL ANSWERS</div><h1>Ask ECHO</h1>
     <div className="ask-box"><input aria-label="Question" value={question} disabled={busy} onChange={(e) => { setQuestion(e.target.value); setResult(null); setError(""); }} onKeyDown={(e) => e.key === "Enter" && submit()} /><button className="primary" onClick={() => submit()} disabled={busy}>{busy ? "Searching…" : "Ask"}</button></div>
+    <div className="ask-filters">
+      <label>As of (UTC) <input type="date" value={asOf} disabled={busy} onChange={(e) => { setAsOf(e.target.value); setHistory([]); setResult(null); }} /></label>
+      {history.length > 0 && <button type="button" className="secondary" disabled={busy} onClick={() => { setHistory([]); setResult(null); setQuestion(""); }}>New conversation</button>}
+    </div>
     {error && <p className="error" role="alert">{error}</p>}
-    {result && <article className="answer"><div className="answer-mark">E</div><div><small>{result.mode === "llm" ? "Model-assisted" : "Deterministic evidence search"}</small><p>{result.answer}</p><Evidence citations={result.citations} /><div className="followups">{result.follow_ups.map((item) => <button key={item} onClick={() => submit(item, answeredQuestion)}>{item}</button>)}</div></div></article>}
+    {result && <article className="answer"><div className="answer-mark">E</div><div><small>{result.mode === "llm" ? "Live model" : "Deterministic evidence search"}{result.retrieval === "pgvector" ? " · Semantic retrieval" : ""}</small><p>{result.answer}</p><Evidence citations={result.citations} /><div className="followups">{result.follow_ups.map((item) => <button key={item} onClick={() => submit(item)}>{item}</button>)}</div></div></article>}
   </section>;
 }
 
@@ -458,6 +470,35 @@ function MemoryLibrary({ profile, revision }: { profile: Profile; revision: numb
   </section>;
 }
 
+function AIStatus() {
+  const [open, setOpen] = useState(false);
+  const [status, setStatus] = useState<Awaited<ReturnType<typeof api.aiStatus>> | null>(null);
+  const [error, setError] = useState("");
+  function refresh() {
+    setError("");
+    api.aiStatus().then(setStatus).catch((err) => setError(errorMessage(err, "Could not load AI status.")));
+  }
+  return <section className="org-overview">
+    <button className="secondary" aria-expanded={open} onClick={() => { if (!open) refresh(); setOpen(!open); }}>AI status</button>
+    {open && <div className="org-content">
+      {error && <p className="error" role="alert">{error}</p>}
+      {!error && !status && <p role="status">Loading provider status…</p>}
+      {status && (["generation", "embedding"] as const).map((key) => {
+        const info = status[key];
+        return <article key={key}>
+          <h3>{key === "generation" ? "Generation" : "Embeddings"}</h3>
+          <p>{[info.provider, info.model, info.state].filter(Boolean).join(" · ")}</p>
+          <p>Fallback: {info.fallback}</p>
+          {info.last_success_at && <p>Last success: {info.last_operation} · {new Date(info.last_success_at).toLocaleTimeString()}
+            {info.latency_ms != null ? ` · ${info.latency_ms} ms` : ""}{info.tokens != null ? ` · ${info.tokens} tokens` : ""}</p>}
+          {key === "embedding" && <p>{status.semantic_index_available ? "Accessible semantic index available" : "No accessible semantic index"}</p>}
+        </article>;
+      })}
+      {status && <button className="secondary" onClick={refresh}>Refresh AI status</button>}
+    </div>}
+  </section>;
+}
+
 function OrganizationOverview() {
   const [open, setOpen] = useState(false);
   const [data, setData] = useState<{ departments: Department[]; members: Profile[] } | null>(null);
@@ -499,7 +540,7 @@ export default function App({ profile, onLogout }: { profile?: Profile; onLogout
     </div>}</header>
     <main>
       {logoutError && <p className="error" role="alert">{logoutError}</p>}
-      <div hidden={tab !== "Workspace"}>{profile && <OrganizationOverview />}<Workspace uploads={uploads} /></div>
+      <div hidden={tab !== "Workspace"}>{profile && <div className="workspace-overviews"><OrganizationOverview /><AIStatus /></div>}<Workspace uploads={uploads} /></div>
       {tab === "Ask ECHO" && <Ask />}
       <div hidden={tab !== "Memory"}><Memory active={tab === "Memory"} uploads={uploads} profile={profile} onIngest={(result) => setUploads((previous) => [result, ...previous])} /></div>
       {tab === "Replay" && <Replay />}
