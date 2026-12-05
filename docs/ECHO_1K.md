@@ -170,6 +170,75 @@ $env:PYTHONPATH='backend'
 The indexed prompt lives in the development-only diagnostic. Runtime configuration,
 the four-arm training evaluation protocol and the frozen test are unchanged.
 
+## Two-stage evidence and premise experiment
+
+This comparison runs on the 60 development cases only. A uses the original
+runtime prompt in the isolated evaluator. B uses the prior indexed prompt
+(diagnostic arm E). C uses model discovery and per-excerpt classification.
+D shares C's exact model calls and replaces model-emitted premise values with
+deterministic, registry-backed candidates. Discovery retains candidate IDs;
+classification distinguishes evidence types, explicitly permits `NONE`, and
+can only label discovered IDs. The deterministic premise pass can also search
+outside the discovered set. It checks the literal number and unit or policy
+polarity, relevant registry cues, explicit scope and the document cutoff.
+Ambiguous key choices go to the classifier, and ambiguous values under the same
+key are withheld. The field verifier catches explicit contradictions and is
+independent of the model's classification. Its cues are limited to rules that
+the experiment can check directly, so supported quotations can still receive
+incorrect labels.
+
+```powershell
+$env:PYTHONPATH='backend'
+$out = 'scripts/adaption/output/echo1k-v1'
+.\.venv\Scripts\python.exe scripts/adaption/echo1k_diagnose.py --full --arms A E --output "$out/dev-two-stage-baselines"
+.\.venv\Scripts\python.exe scripts/adaption/benchmark_two_stage.py run --output "$out/dev-two-stage-verified"
+.\.venv\Scripts\python.exe scripts/adaption/benchmark_two_stage.py compare --baselines "$out/dev-two-stage-baselines/predictions.jsonl" --two-stage "$out/dev-two-stage-verified/predictions.jsonl" --output "$out/dev-two-stage-final-comparison.json"
+```
+
+Category accuracy compares the complete sets of labels on each distinct
+excerpt found in either the gold or the emitted output. The shared-span metric
+uses only exact quotations that occur in both, to separate classification from
+span selection. The report also includes per-category precision and recall,
+discovery coverage, deterministic rejections, and median and p95 wall-clock
+latency. Unsupported-claim counts check quotes, numbers, canonical keys and
+dates. Semantic label mistakes appear separately as evidence errors.
+
+| Development metric | A, original | B, indexed | C, two-stage | D, deterministic premises |
+| --- | ---: | ---: | ---: | ---: |
+| Exact evidence hits / 83 | 8 | 33 | 48 | 54 |
+| Exact evidence precision | 8.2% | 10.8% | 70.6% | 73.0% |
+| Exact evidence recall | 9.6% | 39.8% | 57.8% | 65.1% |
+| Exact evidence F1 | 0.088 | 0.170 | 0.636 | 0.688 |
+| Grounded premise F1 | 0.113 | 0.000 | 0.500 | 1.000 |
+| Category label-set accuracy | 6/133 | 2/136 | 51/96 | 56/96 |
+| Category label-set accuracy, shared quotes | 6/48 | 2/69 | 51/67 | 56/72 |
+| Positive cases with at least one exact hit / 45 | 7 | 30 | 31 | 31 |
+| Correct negative abstentions / 15 | 0 | 8 | 15 | 15 |
+| Unsupported / measurable emitted claims | 69/163 | 0/305 | 0/71 | 0/77 |
+| Median / p95 latency, seconds | 4.08 / 10.37 | 2.79 / 6.16 | 0.79 / 1.70 | 0.79 / 1.70 |
+
+Latency is observed local wall-clock time. The baseline run overlapped earlier
+experiments on the same Ollama instance. The final two-stage run was separate,
+so the timing does not establish a speedup. C and D share two provider calls.
+
+Discovery retrieved 86 of 92 distinct gold spans. The six misses were event
+dates, which the category audit measures separately from the 83 critical
+evidence targets. D matched all nine grounded premises with no counted premise
+false positives. A pre-verification run exposed a noisy operating-context label.
+Requiring an explicit transfer context removed that label from all eight
+affected negative controls in the final run. That check is conservative about
+implicit transfer language.
+
+The remaining errors are concentrated in classification. D found only one of
+11 dependency targets and mapped six exact dependency quotes to transfer
+prerequisites. It found four of nine successful solution mechanisms and labeled
+two exact solution quotes as generic successful actions. It found six of nine
+requirements and mislabeled two requirement quotes as prerequisites. D found
+at least one exact item in 31 of 45 positive cases. The premise result covers
+nine synthetic premises in this development split. Same-key value ambiguity,
+implicit resource references and dates that refer to planned follow-up remain
+limitations. Keep D experimental while these findings are unresolved.
+
 ## Registry and rollback
 
 The model registry starts with an existing Ollama reference, an opt-in selective profile, a pending base reference and a pending trained configuration. Show these entries without changing state. When a completed A/B/C/D test passes, an operator can explicitly approve a registry promotion. It checks the frozen test fingerprint, AutoScientist checkpoint receipt and archive hash, completed provider calls, evidence and premise F1, schema validity, abstention, and unsupported-claim rate. It requires improvement on at least one F1 metric over the candidate base. Review per-mechanism outcomes and latency before signing. Only a prior approved entry can be restored through rollback.
