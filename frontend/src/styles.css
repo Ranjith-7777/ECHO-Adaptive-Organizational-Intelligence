@@ -2,11 +2,11 @@
   font-family: "Geist Variable", system-ui, sans-serif;
   font-synthesis: none;
   color-scheme: dark;
-  --navy: #0b2342;
-  --glacier: #bce9ff;
-  --lemon: #f7e66d;
+  --navy: #0c1b48;
+  --glacier: #62a7ea;
+  --lemon: #f2ea1e;
   --canvas: #0a182c;
-  --sidebar: #0c1d33;
+  --sidebar: var(--navy);
   --paper: #11243d;
   --raised: #18334f;
   --field: #0e2036;
@@ -18,7 +18,7 @@
   --accent: var(--glacier);
   --accent-bg: #1a3b57;
   --primary: var(--lemon);
-  --primary-hover: #fff0a0;
+  --primary-hover: #fff76b;
   --on-primary: var(--navy);
   --focus: var(--lemon);
   --green: #87e1c8;
@@ -41,9 +41,9 @@
 }
 :root[data-theme="light"] {
   color-scheme: light;
-  --canvas: #f1f8fd; --sidebar: #e2eff9; --paper: #fff; --raised: #eaf4fb; --field: #f7fbfe;
+  --canvas: #f1f8fd; --paper: #fff; --raised: #eaf4fb; --field: #f7fbfe;
   --line: #d3e3f0; --line-strong: #a8c2d7; --ink: var(--navy); --muted: #415970; --soft: #4f687f;
-  --accent: #174e78; --accent-bg: #d7eefb; --primary-hover: #f0d852; --focus: #205f92;
+  --accent: #174e78; --accent-bg: #d7eefb; --primary-hover: #e4d914; --focus: #205f92;
   --green: #135951; --green-bg: #d8f4ee; --danger: #9c3044; --danger-bg: #fce6eb;
   --warning: #685207; --warning-bg: #fff4bf; --blue: #214e88; --blue-bg: #dfecff;
   --ice: #145c6f; --ice-bg: #d7f1f6; --comparison-accent: #937606;
