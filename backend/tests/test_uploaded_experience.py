@@ -108,7 +108,7 @@ def test_uploaded_postmortem_drives_guard(storage, monkeypatch, request):
         for premise in premises.values():
             assert premise["scope"] == {
                 "organization": "nexus", "team": "platform", "project": "Orion",
-                "service": "checkout-api", "environment": "production",
+                "service": "checkout-api", "environment": "production", "resource": None,
             }
             assert premise["known_at"] == document["uploaded_at"]
             assert premise["evidence"]["quote"] in POSTMORTEM
@@ -142,11 +142,9 @@ def test_uploaded_postmortem_drives_guard(storage, monkeypatch, request):
         })
         assert wrong_scope.status_code == 422
 
-        def confirm(value, effective_at):
-            return post(client, path, {
+        def confirm(value, effective_at, evaluation_id=initial["id"]):
+            return post(client, f"guard/evaluations/{evaluation_id}/answer", {
                 **answer, "value": value, "effective_at": effective_at,
-                "evidence": {"document_id": "atlas-capacity", "title": "Atlas capacity report",
-                             "locator": "Capacity", "quote": f"Atlas database ceiling is {value} connections."},
             })
 
         blocked = confirm(100, answer["effective_at"])
@@ -154,17 +152,15 @@ def test_uploaded_postmortem_drives_guard(storage, monkeypatch, request):
         assert blocked["checks"][0]["threshold"] == "100 connections"
         blocked_cutoff = blocked["created_at"]
         # A revision effective before the currently selected one cannot displace it.
-        corrected = confirm(500, "2026-04-01T00:00:00Z")
+        corrected = confirm(500, "2026-04-01T00:00:00Z", blocked["id"])
         assert corrected["verdict"] == "BLOCK"
-        changed = confirm(500, "2026-04-03T00:00:00Z")
+        changed = confirm(500, "2026-04-03T00:00:00Z", corrected["id"])
         assert changed["verdict"] == "PREMISE_CHANGED"
         current = post(client, "guard/evaluate", draft)
-        assert current["verdict"] == "CLEAR"
-        assert current["checks"][0]["threshold"] == "500 connections"
+        assert current["verdict"] == "VERIFY"
         replay = post(client, "guard/evaluate", {**draft, "as_of": blocked_cutoff})
-        assert replay["verdict"] == "BLOCK"
-        assert replay["checks"] == blocked["checks"]
-        assert replay["citations"] == blocked["citations"]
+        assert replay["verdict"] == "VERIFY"
+        assert replay["citations"] == initial["citations"]
 
 
 def test_unverified_model_quote_falls_back_to_exact_source(client, monkeypatch):

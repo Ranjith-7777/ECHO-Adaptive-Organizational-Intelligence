@@ -35,16 +35,17 @@ class Scope(BaseModel):
     project: str | None = None
     service: str | None = None
     environment: str | None = None
+    resource: str | None = None
 
     def specificity(self) -> int:
-        return sum(value is not None for value in (self.team, self.project, self.service, self.environment))
+        return sum(value is not None for value in self.model_dump(exclude={"organization"}).values())
 
     def compatible_with(self, other: "Scope") -> bool:
         if self.organization != other.organization:
             return False
         return all(a is None or b is None or a == b for a, b in zip(
-            (self.team, self.project, self.service, self.environment),
-            (other.team, other.project, other.service, other.environment),
+            (self.team, self.project, self.service, self.environment, self.resource),
+            (other.team, other.project, other.service, other.environment, other.resource),
         ))
 
 
@@ -83,18 +84,26 @@ class DocumentRecord(BaseModel):
     doc_date: datetime
     uploaded_at: datetime = Field(default_factory=now_utc)
     access_roles: list[str] = Field(default_factory=lambda: ["member"])
+    service: str | None = None
+    environment: str | None = None
+    resource: str | None = None
+    content_hash: str | None = None
+    analysis: dict[str, Any] | None = None
+    extraction_version: str | None = None
+    share_with_provider: bool = False
 
 
 class Experience(BaseModel):
     id: str = Field(default_factory=lambda: f"exp_{uuid4().hex[:12]}")
     project: str
     service: str
-    event_date: datetime
+    event_date: datetime | None
     known_at: datetime
-    problem: str
-    root_cause: str
-    failed_action: str
-    outcome: str
+    problem: str | None
+    root_cause: str | None
+    failed_action: str | None
+    outcome: str | None
+    environment: str | None = None
     premise_keys: list[str]
     citations: list[Citation]
 
@@ -131,6 +140,7 @@ class EvaluateRequest(BaseModel):
     project: str
     service: str
     environment: str = "production"
+    resource: str | None = None
     text: str = Field(min_length=10)
     premises: DraftPremises = Field(default_factory=DraftPremises)
     as_of: AwareDatetime | None = None
@@ -161,6 +171,10 @@ class Evaluation(BaseModel):
     matched_experience_ids: list[str] = Field(default_factory=list)
     created_at: datetime = Field(default_factory=now_utc)
     answered_revision_id: str | None = None
+    owner: str = "legacy"
+    draft_answers: dict[str, PremiseRevision] = Field(default_factory=dict)
+    answer_provenance: Literal["user_assertion", "verified_document"] | None = None
+    mode: Literal["deterministic", "llm_assisted"] = "deterministic"
 
 
 class PremiseAnswer(BaseModel):
@@ -168,19 +182,21 @@ class PremiseAnswer(BaseModel):
     value: float | int | str | bool
     unit: str | None = None
     effective_at: AwareDatetime = Field(default_factory=now_utc)
-    evidence: Citation
+    evidence: Citation | None = None
 
 
 class IngestRequest(BaseModel):
-    title: str
-    team: str
-    project: str
+    title: str = Field(min_length=1, max_length=200)
+    team: str = Field(min_length=1, max_length=120)
+    project: str = Field(min_length=1, max_length=120)
     doc_date: AwareDatetime
     content: str = Field(min_length=10)
     doc_type: str = "text"
     service: str | None = Field(default=None, min_length=1)
     environment: str | None = Field(default=None, min_length=1)
+    resource: str | None = Field(default=None, min_length=1)
     access_roles: list[str] = Field(default_factory=lambda: ["member"])
+    share_with_provider: bool = False
 
 
 class IntelligenceItem(BaseModel):
@@ -199,12 +215,22 @@ class IngestResponse(BaseModel):
     extracted_premises: list[PremiseRevision]
     intelligence: list[IntelligenceItem]
     flagged_new_registry_keys: list[str]
+    mode: Literal["deterministic", "llm", "llm_cached"] = "deterministic"
 
 
 class AskRequest(BaseModel):
-    question: str = Field(min_length=3)
     project: str | None = None
     role: str = "member"
+    environment: str | None = None
+    resource: str | None = None
+    as_of: AwareDatetime | None = None
+    previous_question: str | None = Field(default=None, max_length=1000)
+    question: str = Field(min_length=3, max_length=1000)
+
+
+class AnswerClaim(BaseModel):
+    text: str
+    citations: list[Citation]
 
 
 class AskResponse(BaseModel):
@@ -212,6 +238,9 @@ class AskResponse(BaseModel):
     citations: list[Citation]
     follow_ups: list[str]
     abstained: bool = False
+    claims: list[AnswerClaim] = Field(default_factory=list)
+    mode: Literal["deterministic", "llm"] = "deterministic"
+    retrieval: str = "local_hash"
 
 
 class ReplayCase(BaseModel):

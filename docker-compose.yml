@@ -20,12 +20,12 @@ services:
     environment:
       ECHO_DATABASE_URL: postgresql://${ECHO_POSTGRES_USER}:${ECHO_POSTGRES_PASSWORD}@db:5432/${ECHO_POSTGRES_DB}
       ECHO_SEED_DEMO: ${ECHO_SEED_DEMO:-false}
-      ECHO_CORS_ORIGINS: http://localhost:5173,http://127.0.0.1:5173
+      ECHO_CORS_ORIGINS: http://localhost:${ECHO_WEB_PORT:-5173},http://127.0.0.1:${ECHO_WEB_PORT:-5173}
     env_file:
       - path: .env
         required: false
     ports:
-      - "8000:8000"
+      - "127.0.0.1:${ECHO_API_PORT:-8000}:8000"
     depends_on:
       db:
         condition: service_healthy
@@ -33,9 +33,9 @@ services:
     build:
       context: ./frontend
       args:
-        VITE_API_URL: http://localhost:8000
+        VITE_API_URL: http://localhost:${ECHO_API_PORT:-8000}
     ports:
-      - "5173:80"
+      - "127.0.0.1:${ECHO_WEB_PORT:-5173}:80"
     depends_on:
       - api
 volumes:

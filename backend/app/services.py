@@ -1,11 +1,15 @@
 from __future__ import annotations
 
 import re
-
-import httpx
+from datetime import datetime, timezone
+from hashlib import sha256
 
 from .engine import ReasoningEngine
+from .evidence import normalize, verified_citation
+from .generation import (EXTRACTION_SCHEMA, Extraction, GeneratedAnswer, Support,
+                         canonical_premise, extract, structured, supports_number)
 from .models import (
+    AnswerClaim,
     AskRequest,
     AskResponse,
     Citation,
@@ -19,7 +23,8 @@ from .models import (
     Scope,
 )
 from .registry import PREMISE_REGISTRY
-from .providers import ProviderBundle, cosine
+from .providers import ProviderBundle
+from .retrieval import index_document, rank_documents
 from .store import MemoryStore
 
 
@@ -62,25 +67,32 @@ def mechanism_evidence(document: DocumentRecord, providers: ProviderBundle) -> C
     }
     if not supported:
         return None
-    try:
-        proposed = providers.llm.complete(
-            system="Select the single strongest verbatim sentence from the supplied excerpts "
-                   "showing that scaling exhausted database connections. Return only the excerpt.",
-            user="\n\n".join(supported),
-        )
-    except (httpx.HTTPError, RuntimeError, ValueError, KeyError, IndexError, AttributeError, TypeError):
-        proposed = None
-    quote = proposed if isinstance(proposed, str) and proposed in supported else next(iter(supported))
+    quote = next(iter(supported))
     return source_citation(document, quote, supported[quote])
 
 
 def ingest(store: MemoryStore, engine: ReasoningEngine, request: IngestRequest, providers: ProviderBundle) -> IngestResponse:
-    document = DocumentRecord(**request.model_dump())
+    digest = sha256(request.content.encode()).hexdigest()
+    metadata = request.model_dump(exclude={"content"})
+    matches = [doc for doc in store.documents.values() if doc.content_hash == digest]
+    for doc in matches:
+        if doc.model_dump(include=metadata.keys()) == metadata:
+            return IngestResponse(document=doc, extracted_premises=[
+                item for item in store.premises if item.evidence and item.evidence.document_id == doc.id
+            ], intelligence=[item for item in store.intelligence if any(c.document_id == doc.id for c in item.citations)],
+                flagged_new_registry_keys=[], mode="llm_cached" if doc.analysis else "deterministic")
+    version = f"{EXTRACTION_SCHEMA}:{getattr(providers.llm, 'model', providers.llm_name)}"
+    cached = next((doc.analysis for doc in matches if doc.extraction_version == version and doc.analysis), None)
+    analysis = None
+    if request.share_with_provider and providers.llm_name != "disabled":
+        analysis = Extraction.model_validate(cached) if cached else extract(providers.llm, request.content)
+    document = DocumentRecord(**request.model_dump(), content_hash=digest, extraction_version=version if analysis else None,
+                              analysis=analysis.model_dump(mode="json") if analysis else None)
     store.documents[document.id] = document
     extracted: list[PremiseRevision] = []
     flagged: list[str] = []
     scope = Scope(team=document.team, project=document.project,
-                  service=request.service, environment=request.environment)
+                  service=request.service, environment=request.environment, resource=request.resource)
     for key, patterns in PREMISE_PATTERNS.items():
         if match := next((match for pattern in patterns
                           if (match := re.search(pattern, document.content, re.IGNORECASE))), None):
@@ -95,11 +107,45 @@ def ingest(store: MemoryStore, engine: ReasoningEngine, request: IngestRequest, 
                                        known_at=document.uploaded_at)
             store.add_revision(revision)
             extracted.append(revision)
+    if analysis:
+        established = {(item.key, item.scope.resource) for item in extracted}
+        for item in analysis.premises:
+            canonical = canonical_premise(item)
+            if canonical is None or not supports_number(item):
+                flagged.append(item.key)
+                continue
+            key, value, unit = canonical
+            if item.resource and item.resource != scope.resource:
+                continue
+            if (key, scope.resource) in established:
+                continue
+            citation = verified_citation(document, item.evidence_span)
+            if citation is None:
+                continue
+            revision = PremiseRevision(key=key, value=value, unit=unit, scope=scope, evidence=citation,
+                                       valid_from=request.doc_date, known_at=document.uploaded_at)
+            store.add_revision(revision)
+            extracted.append(revision)
+            established.add((key, scope.resource))
     ceiling = next((revision for revision in extracted if revision.key == "db.max_connections"), None)
-    if ceiling and (mechanism := mechanism_evidence(document, providers)):
+    facts = [getattr(analysis, field) for field in ("problem", "root_cause", "failure_mechanism", "outcome")
+             if analysis and getattr(analysis, field)]
+    mechanism = mechanism_evidence(document, providers) if ceiling else None
+    if facts:
+        citations = [verified_citation(document, fact.evidence_span) for fact in facts]
+        failure = next((action.text for action in analysis.actions if action.role == "failed"), None)
+        exp = Experience(project=document.project, service=request.service or "", environment=request.environment,
+            event_date=datetime.combine(analysis.event_date, datetime.min.time(), timezone.utc) if analysis.event_date else None,
+            known_at=document.uploaded_at, problem=analysis.problem.text if analysis.problem else None,
+            root_cause=analysis.root_cause.text if analysis.root_cause else None, failed_action=failure,
+            outcome=analysis.outcome.text if analysis.outcome else None,
+            premise_keys=[revision.key for revision in extracted] if mechanism or analysis.failure_mechanism else [],
+            citations=list({c.quote: c for c in [*citations, mechanism, *(p.evidence for p in extracted)] if c}.values()))
+        store.experiences[exp.id] = exp
+    elif mechanism:
         connection_premises = [revision for revision in extracted if revision.key != "cloud.managed_services_allowed"]
         experience = Experience(
-            project=document.project, service=request.service or "",
+            project=document.project, service=request.service or "", environment=request.environment,
             event_date=document.doc_date, known_at=document.uploaded_at,
             problem="Database connection exhaustion during scaling",
             root_cause="Aggregate database connections exceeded the database ceiling",
@@ -132,46 +178,82 @@ def ingest(store: MemoryStore, engine: ReasoningEngine, request: IngestRequest, 
         if phrase not in PREMISE_REGISTRY:
             flagged.append(phrase)
     intelligence = [item for revision in extracted for item in engine.activation_for_revision(revision)]
-    return IngestResponse(document=document, extracted_premises=extracted, intelligence=intelligence, flagged_new_registry_keys=sorted(set(flagged)))
+    index_document(store, document, providers.embedder)
+    return IngestResponse(document=document, extracted_premises=extracted, intelligence=intelligence,
+                          flagged_new_registry_keys=sorted(set(flagged)),
+                          mode="llm_cached" if cached else "llm" if analysis else "deterministic")
 
 
 def ask(store: MemoryStore, request: AskRequest, providers: ProviderBundle) -> AskResponse:
-    terms = {term for term in re.findall(r"[a-z0-9]+", request.question.lower()) if len(term) > 2}
-    premise_follow_up = "premise" in terms and bool({"experience", "applicable"} & terms)
-    query_embedding = providers.embedder.embed(request.question)
-    candidates: list[tuple[float, int, str, Citation]] = []
-    for exp in store.experiences.values():
-        if request.project and exp.project.lower() != request.project.lower():
-            continue
-        text = f"{exp.project} {exp.problem} {exp.root_cause} {exp.failed_action} {exp.outcome}".lower()
-        score = sum(term in text for term in terms)
-        if premise_follow_up:
-            score = max(score, 2)
-            summary = f"{exp.project} was applicable because it shares these evidenced premise keys: {', '.join(exp.premise_keys)}."
-        else:
-            summary = f"{exp.project}: {exp.root_cause}. The documented response was: {exp.outcome}."
-        if exp.citations:
-            semantic = cosine(query_embedding, providers.embedder.embed(text))
-            candidates.append((semantic, score, summary, exp.citations[0]))
-    for document in store.documents.values():
-        if request.project and document.project.lower() != request.project.lower():
-            continue
-        score = sum(term in document.content.lower() for term in terms)
-        citation = Citation(document_id=document.id, title=document.title, locator="Document text", quote=document.content[:280])
-        semantic = cosine(query_embedding, providers.embedder.embed(document.content))
-        candidates.append((semantic, score, document.content[:420], citation))
-    candidates.sort(key=lambda item: (item[1], item[0]), reverse=True)
-    # A single common-token overlap is too weak to support an answer.
-    supported = [item for item in candidates if item[1] >= 2][:3]
-    if not supported:
-        return AskResponse(answer="I could not find enough cited organizational evidence to answer that question.", citations=[], follow_ups=["Which project or service should I search?", "Can you upload the relevant decision or incident record?"], abstained=True)
-    fallback = " ".join(item[2] for item in supported)
-    citations = list({(item[3].document_id, item[3].locator): item[3] for item in supported}.values())
-    evidence = "\n\n".join(f"[{item[3].title} — {item[3].locator}] {item[3].quote}" for item in supported)
-    generated = providers.llm.complete(
-        system="Answer only from the supplied evidence. State uncertainty explicitly. Do not invent facts or citations.",
-        user=f"Question: {request.question}\n\nEvidence:\n{evidence}",
-    )
-    answer = generated or fallback
-    return AskResponse(answer=answer, citations=citations, follow_ups=["Which premise made this experience applicable?", "What changed after this outcome?", "Show the as-of premise history."], abstained=False)
+    eligible = [doc.id for doc in store.documents.values()
+                if (not request.project or doc.project.casefold() == request.project.casefold())
+                and (not request.environment or doc.environment == request.environment)
+                and (not request.resource or doc.resource == request.resource)]
+    query = " ".join(filter(None, (request.previous_question, request.question)))
+    ranked, retrieval = rank_documents(store, eligible, query, providers.embedder)
+    follow_up = "which premise" in request.question.casefold()
+    if not ranked and follow_up and not request.previous_question:
+        choices = [exp.citations[0].document_id for exp in store.experiences.values()
+                   if exp.premise_keys and exp.citations and exp.citations[0].document_id in eligible]
+        ranked = list(dict.fromkeys(choices)) if len(set(choices)) == 1 else []
+    if not ranked:
+        return AskResponse(answer="I could not find enough cited organizational evidence to answer that question.",
+                           citations=[], follow_ups=["Which project or service should I search?"],
+                           abstained=True, retrieval=retrieval)
+    cutoff = request.as_of or datetime.now(timezone.utc)
+    excerpts = {}
+    for key in ranked[:3]:
+        doc = store.documents[key]
+        spans = [p.evidence.quote for p in store.premises
+                 if p.evidence and p.evidence.document_id == key and p.known_at <= cutoff
+                 and p.valid_from <= cutoff and (p.valid_to is None or cutoff < p.valid_to)]
+        spans.extend(c.quote for exp in store.experiences.values() for c in exp.citations if c.document_id == key)
+        spans.append(doc.content[:900])
+        excerpts[key] = list(dict.fromkeys(spans))[:8]
+    suggestions = ["Which premise made this experience applicable?", "What changed after this outcome?"]
+    excerpts = {key: spans for key, spans in excerpts.items() if store.documents[key].share_with_provider}
+    if excerpts and providers.llm_name != "disabled":
+        generated = structured(providers.llm, GeneratedAnswer,
+            "Answer the question from the evidence only. Each significant claim must cite the exact supporting span "
+            "and document ID. Prior question is context only. Return an empty claims array if evidence is insufficient.",
+            {"question": request.question, "previous_question": request.previous_question, "evidence": excerpts})
+        if generated is not None:
+            claims = []
+            for claim in generated.claims:
+                citations = []
+                for ref in claim.sources:
+                    if not any(normalize(ref.evidence_span) in normalize(span) for span in excerpts.get(ref.document_id, [])):
+                        break
+                    citation = verified_citation(store.documents[ref.document_id], ref.evidence_span)
+                    if citation is None:
+                        break
+                    citations.append(citation)
+                if len(citations) != len(claim.sources):
+                    continue
+                verdict = structured(providers.llm, Support,
+                    "Judge whether the quotes explicitly entail every part of the claim. Association, shared words, "
+                    "speculation and historical-to-current extrapolation are insufficient.",
+                    {"claim": claim.text, "quotes": [citation.quote for citation in citations]})
+                if verdict and verdict.supported:
+                    claims.append(AnswerClaim(text=claim.text, citations=citations))
+            if claims:
+                citations = list({(c.document_id, c.quote): c for claim in claims for c in claim.citations}.values())
+                return AskResponse(answer=" ".join(claim.text for claim in claims), claims=claims,
+                                   citations=citations, follow_ups=suggestions, mode="llm", retrieval=retrieval)
+            if not generated.claims:
+                return AskResponse(answer="The retrieved evidence does not answer this question.", citations=[],
+                                   follow_ups=suggestions, abstained=True, mode="llm", retrieval=retrieval)
+    claims = []
+    for key in ranked[:3]:
+        doc = store.documents[key]
+        exp = next((exp for exp in store.experiences.values() if exp.citations and exp.citations[0].document_id == key), None)
+        quote = exp.citations[0].quote if exp else doc.content[:420]
+        citation = verified_citation(doc, quote)
+        text = f"{doc.project}: {quote}"
+        if follow_up and exp and exp.premise_keys:
+            text = f"{doc.project} recorded these premise keys: {', '.join(exp.premise_keys)}. {quote}"
+        claims.append(AnswerClaim(text=text, citations=[citation]))
+    return AskResponse(answer=" ".join(claim.text for claim in claims), claims=claims,
+                       citations=[claim.citations[0] for claim in claims], follow_ups=suggestions,
+                       retrieval=retrieval)
 

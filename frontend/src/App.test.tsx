@@ -105,6 +105,7 @@ describe("Guard verification", () => {
     click("Submit answer");
     expect(screen.getByRole("alert")).toHaveTextContent("Enter a non-negative whole number");
     fireEvent.change(answer, { target: { value: "100" } });
+    change("Source title", citation.title);
     click("Submit answer");
     expect(screen.getByRole("alert")).toHaveTextContent("Enter the source ID");
     expect(fetchMock).toHaveBeenCalledTimes(1);

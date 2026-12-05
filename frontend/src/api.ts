@@ -34,9 +34,9 @@ export const api = {
     method: "POST",
     body: JSON.stringify(payload),
   }),
-  ask: (question: string) => request<{ answer: string; citations: Evaluation["citations"]; follow_ups: string[]; abstained: boolean }>("/api/ask", {
+  ask: (question: string, previous_question?: string) => request<{ answer: string; citations: Evaluation["citations"]; follow_ups: string[]; abstained: boolean; mode: "deterministic" | "llm" }>("/api/ask", {
     method: "POST",
-    body: JSON.stringify({ question }),
+    body: JSON.stringify({ question, previous_question }),
   }),
   ingest: (payload: IngestRequest) => request<IngestResponse>("/api/documents/ingest", {
     method: "POST",

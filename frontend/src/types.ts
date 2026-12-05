@@ -19,7 +19,7 @@ export interface PremiseAnswer {
   value: number | string | boolean;
   unit: string | null;
   effective_at?: string;
-  evidence: Citation;
+  evidence?: Citation | null;
 }
 
 export interface IngestRequest {
@@ -31,6 +31,8 @@ export interface IngestRequest {
   doc_type: "postmortem";
   service?: string;
   environment?: string;
+  resource?: string;
+  share_with_provider?: boolean;
 }
 
 export interface PremiseRevision {
@@ -48,6 +50,7 @@ export interface IngestResponse {
   extracted_premises: PremiseRevision[];
   intelligence: IntelligenceItem[];
   flagged_new_registry_keys: string[];
+  mode?: "deterministic" | "llm" | "llm_cached";
 }
 
 export interface RuleCheck {
@@ -66,6 +69,7 @@ export interface Evaluation {
   questions: { premise_key: string; prompt: string; expected_unit: string | null }[];
   citations: Citation[];
   answered_revision_id?: string | null;
+  answer_provenance?: "user_assertion" | "verified_document" | null;
 }
 
 export interface IntelligenceItem {

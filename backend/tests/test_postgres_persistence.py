@@ -30,32 +30,26 @@ def test_records_survive_application_restart(monkeypatch):
         answer = {
             "key": "db.max_connections", "value": 100, "unit": "connections",
             "effective_at": "2026-04-02T00:00:00Z",
-            "evidence": {"document_id": "test-capacity", "title": "Capacity confirmation",
-                         "locator": "Operator answer", "quote": "The ceiling is 100 connections."},
         }
         blocked = client.post(answer_url, json=answer)
         assert blocked.status_code == 200, blocked.text
         assert blocked.json()["verdict"] == "BLOCK"
-        old_id = blocked.json()["answered_revision_id"]
-        history = client.get("/api/premises/history").json()
-        cutoff = next(item["known_at"] for item in history if item["id"] == old_id)
+        cutoff = blocked.json()["created_at"]
         answer["value"] = 500
-        answer["evidence"]["quote"] = "The ceiling is 500 connections."
-        update = client.post(answer_url, json=answer)
+        update = client.post(f"/api/guard/evaluations/{blocked.json()['id']}/answer", json=answer)
         assert update.status_code == 200, update.text
         updated = update.json()
         assert updated["verdict"] == "PREMISE_CHANGED"
     monkeypatch.setattr(main, "repository", PostgresRepository(url))
     with TestClient(main.app) as client:
         assert client.get(f"/api/guard/evaluations/{updated['id']}").json()["verdict"] == "PREMISE_CHANGED"
-        assert client.post("/api/guard/evaluate", json=draft).json()["verdict"] == "CLEAR"
-        assert client.post("/api/guard/evaluate", json={**draft, "as_of": cutoff}).json()["verdict"] == "BLOCK"
+        assert client.post("/api/guard/evaluate", json=draft).json()["verdict"] == "VERIFY"
+        assert client.post("/api/guard/evaluate", json={**draft, "as_of": cutoff}).json()["verdict"] == "VERIFY"
         earlier = client.get("/api/premises/history", params={"as_of": cutoff}).json()
         assert old["id"] in {item["id"] for item in earlier}
         assert updated["answered_revision_id"] not in {item["id"] for item in earlier}
         latest = client.get("/api/premises/history").json()
-        revision = next(item for item in latest if item["id"] == updated["answered_revision_id"])
-        assert revision["supersedes_id"] == old_id
+        assert updated["answered_revision_id"] not in {item["id"] for item in latest}
         with main.repository.session() as records:
             assert records.documents[uploaded.json()["document"]["id"]].content == "Database ceiling 100 connections."
 

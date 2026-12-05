@@ -21,3 +21,11 @@ PREMISE_REGISTRY = {
     )
 }
 
+# Map newer vocabulary onto existing durable keys so old revisions still resolve.
+PREMISE_ALIASES = {
+    "api.expected_request_rate": "workload.request_rate",
+    "project.budget_cap": "budget.monthly_cap",
+    "project.estimated_cost": "proposal.monthly_cost",
+    "policy.managed_cloud_allowed": "cloud.managed_services_allowed",
+}
+

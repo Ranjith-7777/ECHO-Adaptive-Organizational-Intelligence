@@ -14,7 +14,6 @@ def answer(client, evaluation_id, value):
         "value": value,
         "unit": "connections",
         "effective_at": "2026-11-01T00:00:00Z",
-        "evidence": {"document_id": "doc_infra", "title": "Infrastructure capacity report", "locator": "Database limits", "quote": f"The production database connection ceiling is {value}."},
     })
 
 
@@ -38,8 +37,9 @@ def test_new_ceiling_preserves_history_and_changes_verdict(client):
     assert updated.status_code == 200
     assert updated.json()["verdict"] == "PREMISE_CHANGED"
     history = client.get("/api/premises/history", params={"key": "db.max_connections"}).json()
-    assert {item["value"] for item in history} == {100, 500}
-    assert any(item["supersedes_id"] for item in history if item["value"] == 500) is False  # project scopes do not overwrite each other
+    assert {item["value"] for item in history} == {100}
+    assert updated.json()["answer_provenance"] == "user_assertion"
+    assert client.post("/api/guard/evaluate", json=atlas_payload()).json()["verdict"] == "VERIFY"
 
 
 def test_silent_for_unrelated_draft(client):

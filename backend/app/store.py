@@ -27,6 +27,8 @@ class MemoryStore:
         self.intelligence: list[IntelligenceItem] = []
         self.dependencies: list[Dependency] = []
         self.alternatives: dict[str, RejectedAlternative] = {}
+        self.vectors: dict[tuple[str, str, str], list[float]] = {}
+        self.vector_search = None
 
     def add_revision(self, revision: PremiseRevision) -> PremiseRevision:
         with self.lock:
@@ -35,7 +37,10 @@ class MemoryStore:
                 valid_at=revision.valid_from, exact=True,
             )
             if current:
-                revision.supersedes_id = current.id
+                old_doc = self.documents.get(current.evidence.document_id) if current.evidence else None
+                new_doc = self.documents.get(revision.evidence.document_id) if revision.evidence else None
+                if old_doc is None or new_doc is None or set(old_doc.access_roles) == set(new_doc.access_roles):
+                    revision.supersedes_id = current.id
             self.premises.append(revision)
             return revision
 
@@ -47,13 +52,18 @@ class MemoryStore:
         known_at: datetime | None = None,
         valid_at: datetime | None = None,
         exact: bool = False,
+        exact_resource: bool = False,
     ) -> PremiseRevision | None:
         candidates = [
             item for item in self.premises
             if item.key == key and (item.scope == scope if exact else all(
-                value is None or getattr(scope, field) == value
+                value is None or getattr(scope, field) == value or (field == "team" and scope.team is None)
                 for field, value in item.scope.model_dump().items()
             ))
+            and (not exact_resource or (
+                item.scope.project == scope.project and item.scope.service == scope.service
+                and item.scope.environment == scope.environment and item.scope.resource == scope.resource
+            ) or exact)
             and (known_at is None or item.known_at <= known_at)
             and (valid_at is None or (item.valid_from <= valid_at and (item.valid_to is None or valid_at < item.valid_to)))
         ]
@@ -69,10 +79,10 @@ class MemoryStore:
         candidates = (
             item for item in self.experiences.values()
             if premise_key in item.premise_keys and item.citations
-            and item.known_at <= as_of and item.event_date <= as_of
+            and item.known_at <= as_of and (item.event_date is None or item.event_date <= as_of)
         )
         return max(candidates, key=lambda item: (
-            item.service.casefold() == service.casefold(), item.event_date, item.known_at, item.id,
+            item.service.casefold() == service.casefold(), item.event_date or item.known_at, item.known_at, item.id,
         ), default=None)
 
 

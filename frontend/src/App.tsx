@@ -65,7 +65,8 @@ function VerificationForm({ question, sources, busy, onAnswer }: {
       locator: manual.locator.trim(),
       quote: manual.quote,
     };
-    if (!Object.values(evidence).every((field) => field.trim())) {
+    const hasEvidence = Object.values(evidence).some((field) => field.trim());
+    if (hasEvidence && !Object.values(evidence).every((field) => field.trim())) {
       setError("Enter the source ID, title, location, and a verbatim excerpt.");
       return;
     }
@@ -81,7 +82,7 @@ function VerificationForm({ question, sources, busy, onAnswer }: {
         value: selected?.value ?? numericValue,
         unit: selected ? selected.unit : question.expected_unit,
         ...(effectiveAt && { effective_at: effectiveAt.toISOString() }),
-        evidence,
+        ...(hasEvidence && { evidence }),
       });
     } catch (err) {
       setError(errorMessage(err, "Could not submit the verification answer."));
@@ -102,6 +103,7 @@ function VerificationForm({ question, sources, busy, onAnswer }: {
       </label>}
       <label>Effective date (optional)<input type="date" value={effectiveDate} onChange={(e) => setEffectiveDate(e.target.value)} /></label>
       {selected?.evidence ? <Evidence citations={[selected.evidence]} expanded /> : <>
+        <small>Leave source fields blank to submit a draft-only assertion. A cited answer must match an uploaded premise.</small>
         <label>Source ID<input value={manual.document_id} onChange={(e) => setManual({ ...manual, document_id: e.target.value })} /></label>
         <label>Source title<input value={manual.title} onChange={(e) => setManual({ ...manual, title: e.target.value })} /></label>
         <label>Source location<input value={manual.locator} onChange={(e) => setManual({ ...manual, locator: e.target.value })} /></label>
@@ -169,6 +171,9 @@ function Workspace({ uploads }: { uploads: IngestResponse[] }) {
       const result = await api.answer(verification.evaluationId, payload);
       if (version === draftVersion.current) {
         setEvaluation(result);
+        if (result.answer_provenance) {
+          setVerification({ ...verification, evaluationId: result.id });
+        }
         setCheckedUploadCount(uploads.length);
       }
     } finally {
@@ -213,6 +218,7 @@ function Workspace({ uploads }: { uploads: IngestResponse[] }) {
               && (!scope.environment || scope.environment === draft.environment.trim()))}
           busy={pending !== null} onAnswer={answer}
         />}
+        {evaluation.answer_provenance === "user_assertion" && <p>Uses a draft-only user assertion.</p>}
         <Evidence citations={evaluation.citations} />
       </>}
     </aside>
@@ -224,20 +230,25 @@ function Ask() {
   const [result, setResult] = useState<Awaited<ReturnType<typeof api.ask>> | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  async function submit() {
+  const [answeredQuestion, setAnsweredQuestion] = useState("");
+  async function submit(nextQuestion = question, previousQuestion?: string) {
     if (busy) return;
     setBusy(true);
     setResult(null);
     setError("");
-    try { setResult(await api.ask(question)); }
+    try {
+      setQuestion(nextQuestion);
+      setResult(await api.ask(nextQuestion, previousQuestion));
+      setAnsweredQuestion(nextQuestion);
+    }
     catch (err) { setError(errorMessage(err, "Could not ask ECHO.")); }
     finally { setBusy(false); }
   }
   return <section className="page-card narrow">
     <div className="eyebrow">CITED ORGANIZATIONAL ANSWERS</div><h1>Ask ECHO</h1>
-    <div className="ask-box"><input aria-label="Question" value={question} disabled={busy} onChange={(e) => { setQuestion(e.target.value); setResult(null); setError(""); }} onKeyDown={(e) => e.key === "Enter" && submit()} /><button className="primary" onClick={submit} disabled={busy}>{busy ? "Searching…" : "Ask"}</button></div>
+    <div className="ask-box"><input aria-label="Question" value={question} disabled={busy} onChange={(e) => { setQuestion(e.target.value); setResult(null); setError(""); }} onKeyDown={(e) => e.key === "Enter" && submit()} /><button className="primary" onClick={() => submit()} disabled={busy}>{busy ? "Searching…" : "Ask"}</button></div>
     {error && <p className="error" role="alert">{error}</p>}
-    {result && <article className="answer"><div className="answer-mark">E</div><div><p>{result.answer}</p><Evidence citations={result.citations} /><div className="followups">{result.follow_ups.map((item) => <button key={item} onClick={() => setQuestion(item)}>{item}</button>)}</div></div></article>}
+    {result && <article className="answer"><div className="answer-mark">E</div><div><small>{result.mode === "llm" ? "Model-assisted" : "Deterministic evidence search"}</small><p>{result.answer}</p><Evidence citations={result.citations} /><div className="followups">{result.follow_ups.map((item) => <button key={item} onClick={() => submit(item, answeredQuestion)}>{item}</button>)}</div></div></article>}
   </section>;
 }
 
@@ -246,7 +257,8 @@ function Memory({ active, uploads, onIngest }: {
   uploads: IngestResponse[];
   onIngest: (result: IngestResponse) => void;
 }) {
-  const [fields, setFields] = useState({ title: "", team: "", project: "", service: "", environment: "", date: "", content: "" });
+  const [fields, setFields] = useState({ title: "", team: "", project: "", service: "", environment: "", resource: "", date: "", content: "" });
+  const [shareWithProvider, setShareWithProvider] = useState(false);
   const [file, setFile] = useState<File | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const [items, setItems] = useState<IntelligenceItem[]>([]);
@@ -312,6 +324,8 @@ function Memory({ active, uploads, onIngest }: {
         title, team, project, doc_date: date.toISOString(), content, doc_type: "postmortem",
         ...(fields.service.trim() && { service: fields.service.trim() }),
         ...(fields.environment.trim() && { environment: fields.environment.trim() }),
+        ...(fields.resource.trim() && { resource: fields.resource.trim() }),
+        ...(shareWithProvider && { share_with_provider: true }),
       }));
     } catch (err) {
       setError(errorMessage(err, "Could not ingest the postmortem."));
@@ -332,6 +346,7 @@ function Memory({ active, uploads, onIngest }: {
           <label>Document date<input type="date" value={fields.date} onChange={(e) => edit("date", e.target.value)} /></label>
           <label>Service (optional)<input value={fields.service} onChange={(e) => edit("service", e.target.value)} /></label>
           <label>Environment (optional)<input value={fields.environment} onChange={(e) => edit("environment", e.target.value)} /></label>
+          <label>Resource (optional)<input value={fields.resource} onChange={(e) => edit("resource", e.target.value)} /></label>
         </div>
         <label>Postmortem text<textarea value={fields.content} onChange={(e) => edit("content", e.target.value)} /></label>
         <label>Or choose a plain-text file<input ref={fileInput} type="file" accept=".txt,text/plain" onChange={(e) => {
@@ -343,6 +358,7 @@ function Memory({ active, uploads, onIngest }: {
           setFile(null);
           setError("");
         }}>Remove file</button>}
+        <label><span><input style={{ width: "auto" }} type="checkbox" checked={shareWithProvider} onChange={(e) => setShareWithProvider(e.target.checked)} /> Allow configured provider to process this synthetic or approved document</span></label>
         <button className="primary">{busy ? "Ingesting…" : "Ingest and analyze"}</button>
       </fieldset>
       {error && <p className="error" role="alert">{error}</p>}
@@ -352,6 +368,7 @@ function Memory({ active, uploads, onIngest }: {
         <h2>Last successful ingestion</h2>
         <p role="status">{latest.document.title} · {latest.document.project} · {latest.document.team} · {latest.document.doc_date.slice(0, 10)}</p>
         <h3>Extracted premises</h3>
+        <small>{latest.mode === "llm" || latest.mode === "llm_cached" ? "Model-assisted extraction" : "Deterministic extraction"}</small>
         {!latest.extracted_premises.length && <p>The server returned no extracted premises.</p>}
         {latest.extracted_premises.map((premise) => <div className="extraction" key={premise.id}>
           <strong>{premise.key}</strong> {premise.operator} {String(premise.value)} {premise.unit}

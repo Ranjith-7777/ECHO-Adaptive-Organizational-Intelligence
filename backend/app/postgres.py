@@ -34,16 +34,21 @@ class PostgresRepository:
             seed(memory)
             demo_experiences = set(memory.experiences)
             demo_premises = {item.id for item in memory.premises}
+            demo_documents = set(memory.documents)
             if not self.seed_demo:
                 memory = MemoryStore()
             stored_experiences = set()
             stored_premises = set()
+            stored_documents = set()
             for row in db.execute("""
                 SELECT d.*, c.text AS content FROM documents d
                 JOIN chunks c ON c.id = d.id || ':source'
             """):
-                document = DocumentRecord.model_validate(row)
+                document = DocumentRecord.model_validate({**row, **row["metadata"]})
+                if not self.seed_demo and document.id in demo_documents:
+                    continue
                 memory.documents[document.id] = document
+                stored_documents.add(document.id)
             for row in db.execute("SELECT payload FROM experiences ORDER BY id"):
                 experience = Experience.model_validate(row["payload"])
                 if not self.seed_demo and experience.id in demo_experiences:
@@ -70,11 +75,21 @@ class PostgresRepository:
                 memory.dependencies.append(Dependency.model_validate(row["payload"]))
 
             existing = (
-                set(memory.documents), stored_experiences, stored_premises,
+                stored_documents, stored_experiences, stored_premises,
                 set(memory.evaluations), {item.id for item in memory.intelligence},
                 set(memory.alternatives),
                 {(item.source_key, item.target_id, item.target_kind) for item in memory.dependencies},
             )
+            def vector_search(vector, model, ids, representation):
+                return [(row["document_id"], row["distance"]) for row in db.execute("""
+                    SELECT document_id, embedding <=> %s::vector AS distance
+                    FROM semantic_embeddings
+                    WHERE document_id = ANY(%s) AND model = %s AND dimensions = %s
+                      AND representation = %s
+                    ORDER BY distance, document_id LIMIT 20
+                """, (str(vector), ids, model, len(vector), representation))]
+
+            memory.vector_search = vector_search
             yield memory
             if write:
                 self._insert_new(db, memory, existing)
@@ -86,10 +101,13 @@ class PostgresRepository:
             if item.id in documents:
                 continue
             db.execute(
-                """INSERT INTO documents (id, title, team, project, doc_type, uploaded_at, doc_date, access_roles)
-                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s)""",
+                """INSERT INTO documents (id, title, team, project, doc_type, uploaded_at, doc_date, access_roles,
+                                           content_hash, metadata)
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
                 (item.id, item.title, item.team, item.project, item.doc_type,
-                 item.uploaded_at, item.doc_date, item.access_roles),
+                 item.uploaded_at, item.doc_date, item.access_roles, item.content_hash,
+                 Jsonb(item.model_dump(mode="json", include={"service", "environment", "resource",
+                                                            "analysis", "extraction_version", "share_with_provider"}))),
             )
             db.execute(
                 "INSERT INTO chunks (id, document_id, locator, text) VALUES (%s, %s, %s, %s)",
@@ -146,3 +164,9 @@ class PostgresRepository:
                        VALUES (%s, %s, %s, %s)""",
                     (*identity, Jsonb(item.model_dump(mode="json"))),
                 )
+        for (document_id, representation, model), vector in memory.vectors.items():
+            db.execute("""
+                INSERT INTO semantic_embeddings (document_id, representation, model, dimensions, embedding)
+                VALUES (%s, %s, %s, %s, %s::vector)
+                ON CONFLICT (document_id, representation, model) DO NOTHING
+            """, (document_id, representation, model, len(vector), str(vector)))

@@ -44,7 +44,7 @@ CREATE TABLE IF NOT EXISTS experiences (
   document_id text REFERENCES documents(id),
   project text NOT NULL,
   service text NOT NULL,
-  event_date timestamptz NOT NULL,
+  event_date timestamptz,
   known_at timestamptz NOT NULL,
   payload jsonb NOT NULL,
   embedding vector(1536)
@@ -75,4 +75,18 @@ CREATE TABLE IF NOT EXISTS dependencies (
   payload jsonb NOT NULL,
   PRIMARY KEY (source_key, target_id, target_kind)
 );
+
+ALTER TABLE experiences ALTER COLUMN event_date DROP NOT NULL;
+ALTER TABLE documents ADD COLUMN IF NOT EXISTS metadata jsonb NOT NULL DEFAULT '{}';
+CREATE INDEX IF NOT EXISTS documents_content_hash_idx ON documents(content_hash);
+CREATE TABLE IF NOT EXISTS semantic_embeddings (
+  document_id text NOT NULL REFERENCES documents(id),
+  representation text NOT NULL CHECK (representation IN ('problem', 'action')),
+  model text NOT NULL,
+  dimensions integer NOT NULL CHECK (dimensions > 0),
+  embedding vector NOT NULL CHECK (vector_dims(embedding) = dimensions),
+  PRIMARY KEY (document_id, representation, model)
+);
+CREATE INDEX IF NOT EXISTS semantic_embeddings_model_idx
+  ON semantic_embeddings(model, dimensions, representation, document_id);
 

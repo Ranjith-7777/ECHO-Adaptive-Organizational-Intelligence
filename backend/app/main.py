@@ -1,12 +1,14 @@
-import re
+import os
 from contextlib import asynccontextmanager, contextmanager
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
+from starlette.responses import JSONResponse
 from pydantic import AwareDatetime
 
 from .config import get_settings
 from .engine import CONNECTION_CEILING, ReasoningEngine, request_scope
+from .evidence import Identity, authorized_view, identity, normalize, verified_citation
 from .models import (
     AskRequest,
     AskResponse,
@@ -20,9 +22,9 @@ from .models import (
     ReplayMetrics,
 )
 from .replay import run_replay
-from .providers import build_providers
+from .providers import OpenAICompatibleProvider, build_providers
 from .postgres import PostgresRepository
-from .registry import PREMISE_REGISTRY
+from .registry import PREMISE_ALIASES, PREMISE_REGISTRY
 from .seed import seed
 from .services import ask, ingest
 from .store import store
@@ -43,16 +45,60 @@ async def lifespan(app: FastAPI):
 
 
 @contextmanager
-def records(*, write: bool = False):
-    if repository:
-        with repository.session(write=write) as memory:
-            yield memory
-    else:
-        with store.lock:
-            yield store
+def raw_records(*, write: bool):
+    with (repository.session(write=write) if repository else store.lock) as memory:
+        yield memory if repository else store
+
+
+@contextmanager
+def records(actor: Identity, *, write: bool = False, cutoff=None):
+    with raw_records(write=write) as memory:
+        view = authorized_view(memory, actor, cutoff)
+        counts = {name: len(getattr(view, name)) for name in ("premises", "dependencies", "intelligence")}
+        yield view
+        if write:
+            for name, count in counts.items():
+                getattr(memory, name).extend(getattr(view, name)[count:])
+            for name in ("documents", "experiences", "evaluations", "alternatives"):
+                getattr(memory, name).update(getattr(view, name))
 
 
 app = FastAPI(title="ECHO API", version="0.1.0", description="Premise-aware organizational memory", lifespan=lifespan)
+
+
+class RequestSizeLimit:
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http" or scope["method"] not in {"POST", "PUT", "PATCH"}:
+            await self.app(scope, receive, send)
+            return
+        body = bytearray()
+        while True:
+            message = await receive()
+            if message["type"] == "http.disconnect":
+                return
+            body.extend(message.get("body", b""))
+            if len(body) > settings.max_request_bytes:
+                await JSONResponse({"detail": "Request exceeds size limit"}, status_code=413)(scope, receive, send)
+                return
+            if not message.get("more_body", False):
+                break
+
+        delivered = False
+
+        async def buffered():
+            nonlocal delivered
+            if delivered:
+                return await receive()
+            delivered = True
+            return {"type": "http.request", "body": bytes(body), "more_body": False}
+
+        await self.app(scope, buffered, send)
+
+
+app.add_middleware(RequestSizeLimit)
 app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origin_list, allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
 
 
@@ -61,95 +107,104 @@ def health() -> dict[str, str]:
     return {"status": "ok", "storage": "postgresql" if repository else "memory", "llm_provider": providers.llm_name, "embedding_provider": providers.embedding_name}
 
 
+@app.get("/health/provider")
+def provider_health():
+    llm = providers.llm
+    configured = isinstance(llm, OpenAICompatibleProvider)
+    return {"provider": providers.llm_name, "model_configured": configured,
+            "credential_present": configured and bool(os.getenv(llm.api_key_env)),
+            "successful_call_observed": configured and llm.last_success,
+            "last_latency_ms": getattr(llm, "last_latency_ms", None),
+            "last_total_tokens": getattr(llm, "last_total_tokens", None)}
+
+
 @app.post("/api/guard/evaluate", response_model=Evaluation)
-def evaluate(request: EvaluateRequest) -> Evaluation:
-    with records(write=True) as memory:
-        return ReasoningEngine(memory).evaluate(request)
+def evaluate(request: EvaluateRequest, actor: Identity = Depends(identity)) -> Evaluation:
+    with records(actor, write=True, cutoff=request.as_of) as memory:
+        evaluation = ReasoningEngine(memory, providers).evaluate(request)
+        evaluation.owner = actor.name
+        return evaluation
 
 
 @app.get("/api/guard/evaluations/{evaluation_id}", response_model=Evaluation)
-def get_evaluation(evaluation_id: str) -> Evaluation:
-    with records() as memory:
+def get_evaluation(evaluation_id: str, actor: Identity = Depends(identity)) -> Evaluation:
+    with records(actor) as memory:
         if evaluation_id not in memory.evaluations:
             raise HTTPException(404, "Evaluation not found")
         return memory.evaluations[evaluation_id]
 
 
 @app.post("/api/guard/evaluations/{evaluation_id}/answer", response_model=Evaluation)
-def answer_evaluation(evaluation_id: str, answer: PremiseAnswer) -> Evaluation:
-    with records(write=True) as memory:
+def answer_evaluation(evaluation_id: str, answer: PremiseAnswer, actor: Identity = Depends(identity)) -> Evaluation:
+    with records(actor, write=True) as memory:
         if evaluation_id not in memory.evaluations:
             raise HTTPException(404, "Evaluation not found")
         evaluation = memory.evaluations[evaluation_id]
-        if answer.key not in {q.premise_key for q in evaluation.questions}:
+        if answer.key not in {q.premise_key for q in evaluation.questions} | evaluation.draft_answers.keys():
             raise HTTPException(422, "Answer does not match an open premise question")
-        if answer.key == CONNECTION_CEILING:
+        if answer.key in {CONNECTION_CEILING, "service.replica_count", "service.connections_per_replica"}:
             unit = PREMISE_REGISTRY[answer.key].unit
             value = answer.value
-            if (type(value) not in (int, float) or value < 0
+            minimum = 0 if answer.key == CONNECTION_CEILING else 1
+            if (type(value) not in (int, float) or value < minimum
                     or (isinstance(value, float) and not value.is_integer())
                     or answer.unit not in (None, unit)):
-                raise HTTPException(422, "Enter a non-negative whole number of connections")
-            quote = answer.evidence.quote
-            amounts = {
-                amount.replace(",", "") for amount in re.findall(r"(?<![\w.])\d+(?:,\d{3})*(?![\w.,]\d|\w)", quote)
-            }
-            if (str(int(value)) not in amounts
-                    or not re.search(r"\b(?:ceiling|limit|max(?:imum)?|capacity|supports?)\b", quote, re.I)
-                    or not all(field.strip() for field in answer.evidence.model_dump().values())):
-                raise HTTPException(422, "Provide a source excerpt that states the connection ceiling")
-            document = memory.documents.get(answer.evidence.document_id)
-            if document and (document.project != evaluation.request.project or quote not in document.content):
-                raise HTTPException(422, "The quote must occur in the cited upload for this project")
-            if any(
-                experience.project != evaluation.request.project
-                and any(c.document_id == answer.evidence.document_id for c in experience.citations)
-                for experience in memory.experiences.values()
-            ):
-                raise HTTPException(422, "A historical experience from another project cannot confirm this ceiling")
-            # A stored extraction also carries scope and a typed value. Reusing
-            # it as evidence must respect both.
-            cited = [
-                revision for revision in memory.premises
-                if document and revision.evidence
-                and revision.evidence.document_id == document.id and revision.evidence.quote == quote
-            ]
-            if cited and not any(
-                revision.key == answer.key and revision.value == value
-                and revision.scope.compatible_with(request_scope(evaluation.request))
-                for revision in cited
-            ):
-                raise HTTPException(422, "The cited premise must support this value and scope")
+                raise HTTPException(422, f"Enter a whole number of {unit} of at least {minimum}")
             answer = answer.model_copy(update={"unit": unit, "value": int(value)})
-        return ReasoningEngine(memory).answer(evaluation, answer)
+        elif type(answer.value) not in (int, float) or not 0 <= answer.value < float("inf"):
+            raise HTTPException(422, "Enter a finite non-negative value")
+        if answer.evidence:
+            cutoff = evaluation.request.as_of
+            document = memory.documents.get(answer.evidence.document_id)
+            verified = document and verified_citation(document, answer.evidence.quote)
+            scope = request_scope(evaluation.request)
+            if not verified or not any(
+                p.key == answer.key and p.value == answer.value and p.evidence
+                and p.evidence.document_id == verified.document_id
+                and normalize(p.evidence.quote) == normalize(answer.evidence.quote)
+                and (cutoff is None or (p.known_at <= cutoff and p.valid_from <= cutoff
+                     and (p.valid_to is None or cutoff < p.valid_to)))
+                and all(getattr(p.scope, field) == getattr(scope, field)
+                        for field in ("project", "service", "environment", "resource"))
+                for p in memory.premises
+            ):
+                raise HTTPException(422, "Evidence must support this value, scope and cutoff")
+            answer = answer.model_copy(update={"evidence": verified})
+        return ReasoningEngine(memory, providers).answer(evaluation, answer)
 
 
 @app.post("/api/documents/ingest", response_model=IngestResponse)
-def ingest_document(request: IngestRequest) -> IngestResponse:
-    with records(write=True) as memory:
+def ingest_document(request: IngestRequest, actor: Identity = Depends(identity)) -> IngestResponse:
+    if len(request.content) > settings.max_upload_chars:
+        raise HTTPException(413, "Upload exceeds character limit")
+    if not request.access_roles or not set(request.access_roles) <= actor.roles:
+        raise HTTPException(403, "Invalid document access roles")
+    if "\0" in request.content or len(request.content.strip()) < 10:
+        raise HTTPException(422, "Provide at least 10 characters of plain text")
+    with records(actor, write=True) as memory:
         return ingest(memory, ReasoningEngine(memory), request, providers)
 
 
 @app.get("/api/premises/history", response_model=list[PremiseRevision])
-def premise_history(key: str | None = Query(default=None), as_of: AwareDatetime | None = None) -> list[PremiseRevision]:
-    with records() as memory:
-        return [item for item in memory.premise_history(key) if as_of is None or item.known_at <= as_of]
+def premise_history(key: str | None = Query(default=None), as_of: AwareDatetime | None = None, actor: Identity = Depends(identity)) -> list[PremiseRevision]:
+    with records(actor, cutoff=as_of) as memory:
+        return memory.premise_history(PREMISE_ALIASES.get(key, key) if key else None)
 
 
 @app.get("/api/intelligence", response_model=list[IntelligenceItem])
-def intelligence() -> list[IntelligenceItem]:
-    with records() as memory:
+def intelligence(actor: Identity = Depends(identity)) -> list[IntelligenceItem]:
+    with records(actor) as memory:
         return list(reversed(memory.intelligence))
 
 
 @app.post("/api/ask", response_model=AskResponse)
-def ask_echo(request: AskRequest) -> AskResponse:
-    with records() as memory:
+def ask_echo(request: AskRequest, actor: Identity = Depends(identity)) -> AskResponse:
+    with records(actor, cutoff=request.as_of) as memory:
         return ask(memory, request, providers)
 
 
 @app.post("/api/replay/run", response_model=ReplayMetrics)
-def replay() -> ReplayMetrics:
-    with records() as memory:
+def replay(actor: Identity = Depends(identity)) -> ReplayMetrics:
+    with records(actor) as memory:
         return run_replay(ReasoningEngine(memory))
 

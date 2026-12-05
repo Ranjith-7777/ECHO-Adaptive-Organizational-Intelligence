@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 
-from .models import Citation, Dependency, Experience, Operator, PremiseRevision, RejectedAlternative, Scope
+from .models import Citation, Dependency, DocumentRecord, Experience, Operator, PremiseRevision, RejectedAlternative, Scope
 from .store import MemoryStore
 
 
@@ -49,6 +49,12 @@ def seed(store: MemoryStore) -> None:
         locator="Decision 4",
         quote="Managed cloud migration was rejected because managed services were not permitted by policy.",
     )
+    for citation, project in ((orion_citation, "Orion"), (cloud_citation, "Nexus")):
+        store.documents[citation.document_id] = DocumentRecord(
+            id=citation.document_id, title=citation.title, team="platform", project=project,
+            content=citation.quote, doc_date=dt("2026-03-12T00:00:00"),
+            uploaded_at=dt("2026-03-14T00:00:00"),
+        )
     store.alternatives["alt_managed_db"] = RejectedAlternative(
         id="alt_managed_db",
         project="Nexus",
