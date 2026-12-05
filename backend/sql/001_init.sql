@@ -153,3 +153,20 @@ ALTER TABLE premise_revisions ADD COLUMN IF NOT EXISTS organization_id text NOT 
 ALTER TABLE premise_revisions ADD COLUMN IF NOT EXISTS department_id text REFERENCES departments(id);
 ALTER TABLE premise_revisions ADD COLUMN IF NOT EXISTS owner_user_id text REFERENCES organization_users(id);
 
+CREATE TABLE IF NOT EXISTS shadow_observations (
+    id text PRIMARY KEY,
+    organization_id text NOT NULL,
+    document_id text NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+    payload jsonb NOT NULL
+);
+CREATE INDEX IF NOT EXISTS shadow_observations_organization_idx
+    ON shadow_observations (organization_id);
+
+CREATE TABLE IF NOT EXISTS shadow_corrections (
+    id text PRIMARY KEY,
+    observation_id text NOT NULL REFERENCES shadow_observations(id) ON DELETE CASCADE,
+    organization_id text NOT NULL,
+    payload jsonb NOT NULL
+);
+CREATE INDEX IF NOT EXISTS shadow_corrections_organization_idx
+    ON shadow_corrections (organization_id);

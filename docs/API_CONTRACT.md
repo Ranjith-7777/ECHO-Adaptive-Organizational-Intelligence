@@ -6,6 +6,17 @@ An authenticated organization member can submit feedback for a visible alert wit
 
 GET /api/replay/adaptive returns the independent comparison, adaptation history, synthetic version snapshot, observed provider status, current extraction configuration, and caller-visible feedback counts. It does not start provider jobs.
 
+When shadow is enabled for a PostgreSQL-backed organization, the dashboard
+includes `shadow_available`. The separately scoped `GET /api/shadow` lists
+authorized observations and aggregate pilot statistics, optionally as of a
+timestamp. Reviewers request a run with `POST /api/shadow/documents/{id}`.
+Authorized readers can submit exact-quote corrections at
+`POST /api/shadow/observations/{id}/corrections`. A different reviewer can
+approve or reject them at `POST /api/shadow/corrections/{id}/review`.
+Approved, still-shareable corrections appear in the existing candidate
+export. These routes return 404 when disabled and leave verified memory
+and the decision pipeline untouched.
+
 All routes are rooted at `/api`. JSON uses ISO-8601 timestamps and stable string identifiers. The closed verdict set is `BLOCK`, `VERIFY`, `PREMISE_CHANGED`, `CLEAR`, `SILENT`.
 
 ## Guard

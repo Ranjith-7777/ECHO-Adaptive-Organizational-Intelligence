@@ -12,6 +12,7 @@ from .engine import CONNECTION_CEILING, ReasoningEngine, request_scope
 from .auth import Identity, LEGACY, identity, router as auth_router
 from .evidence import authorized_view, normalize, verified_citation
 from . import feedback
+from . import shadow
 from .models import (
     AskRequest,
     AskResponse,
@@ -77,6 +78,7 @@ def records(actor: Identity, *, write: bool = False, cutoff=None):
 app = FastAPI(title="ECHO API", version="0.1.0", description="Premise-aware organizational memory", lifespan=lifespan)
 app.state.database_url = lambda: repository.url if repository else None
 app.include_router(auth_router)
+app.include_router(shadow.build_router(lambda: repository, settings))
 
 
 @app.exception_handler(RequestValidationError)
@@ -351,7 +353,10 @@ def feedback_candidates(actor: Identity = Depends(identity)):
     if not feedback.may_review(actor):
         raise HTTPException(403, "An organization reviewer is required")
     with raw_records(write=False) as memory:
-        return list(feedback.candidates(memory, actor))
+        candidates = list(feedback.candidates(memory, actor))
+    if settings.shadow_enabled:
+        candidates.extend(shadow.approved_candidates(repository, actor))
+    return candidates
 
 
 @app.get("/api/replay/adaptive")
@@ -382,5 +387,6 @@ def adaptive_dashboard(actor: Identity = Depends(identity)):
             "Adaption examples (opt-in)" if settings.adaption_examples_enabled else "original"
         ),
         "promoted_version": promotion["version"] if promotion else None,
+        **({"shadow_available": True} if settings.shadow_enabled and repository and actor.profile else {}),
     }
 

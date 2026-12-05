@@ -223,6 +223,7 @@ export interface FeedbackQueue {
 }
 
 export interface AdaptiveDashboard {
+  shadow_available?: boolean;
   feedback: Partial<Record<"pending" | "approved" | "rejected", number>>;
   candidates: { pending: number; approved: number };
   configuration: string;
@@ -234,5 +235,32 @@ export interface AdaptiveDashboard {
   benchmark: { cases: number; model: string; decoding: string; arms: Record<string,
     AdaptionExtractionMetrics & { name: string; raw_schema_valid_rows: number; true_abstentions: number; negative_rows: number }
   > } | null;
+}
+
+export interface ShadowObservation {
+  id: string;
+  title: string;
+  document_id: string;
+  cutoff: string;
+  status: "completed" | "failed";
+  failure: string | null;
+  latency_ms: number;
+  shipping_version: string;
+  candidate_sha256: string;
+  differences: { kind: string; evidence: { quote: string; locator: string }; shipping: string[]; shadow: string[] }[];
+  premises: Record<"shipping_only" | "shadow_only", { key: string; value: string | number | boolean;
+    unit: string | null; resource: string | null; evidence: { quote: string; locator: string } }[]>;
+  relationships: { subject: string; relation: string; object: string; evidence_span: string }[];
+}
+
+export interface ShadowDashboard {
+  can_review: boolean;
+  documents: { id: string; title: string }[];
+  observations: ShadowObservation[];
+  corrections: {
+    id: string; observation_id: string; field: string; quote: string; note: string;
+    status: "pending" | "approved" | "rejected"; review_note?: string;
+  }[];
+  stats: { completed: number; failed: number; median_latency_ms: number | null; with_disagreements: number };
 }
 

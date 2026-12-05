@@ -14,6 +14,9 @@ class Settings(BaseSettings):
     adaption_examples_enabled: bool = False
     selective_extraction_enabled: bool = False
     adaption_promotion_file: str | None = None
+    shadow_enabled: bool = False
+    shadow_checkout: str | None = None
+    shadow_timeout_seconds: int = Field(default=40, ge=5, le=120)
     llm_model: str = ""
     llm_base_url: str = "https://api.openai.com/v1"
     embedding_provider: str = "local"

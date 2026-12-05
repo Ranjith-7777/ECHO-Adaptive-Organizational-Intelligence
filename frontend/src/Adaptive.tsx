@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { api } from "./api";
+import { ShadowObservations } from "./Shadow";
 import type { AdaptiveDashboard, FeedbackKind, FeedbackQueue, IntelligenceItem } from "./types";
 
 const kinds: Record<FeedbackKind, string> = {
@@ -121,13 +122,13 @@ export function AdaptiveIntelligence() {
     {data && <>
       <p>Adaption {data.connection ? "HTTP " + data.connection.http_status + " at " + data.connection.observed_at : "unverified"}
         {data.connection?.available_credits != null && " · " + data.connection.available_credits + " available credits (observed balance)"}</p>
-      <p>Active extraction: {data.configuration} · {data.model ?? "No generation model"} · Promoted version: {data.promoted_version ?? "none"}</p>
+      <p>Shipping extraction: {data.configuration} · {data.model ?? "No generation model"} · Promoted version: {data.promoted_version ?? "none"}</p>
       <h3>Dataset versions</h3>
       {data.dataset_versions.length ? <ul>{data.dataset_versions.map(item => <li key={item.version}>
         <code>{item.version.slice(0, 16)}</code> · {item.rows} rows · {item.status}
         {item.dataset_id && " · " + item.dataset_id}{item.run_id && " · " + item.run_id}
       </li>)}</ul> : <p>No new dataset version has been recorded.</p>}
-      <h3>Adaptation history</h3>
+      <h3>Adaption dataset contributions</h3>
       {data.history.map(item => <div key={item.run_id}>
         <p>Dataset <code>{item.dataset_id}</code> · {item.status}</p>
         <p>Run <code>{item.run_id}</code></p>
@@ -135,7 +136,7 @@ export function AdaptiveIntelligence() {
         {item.credit_balance_observations && <p>Observed balance {item.credit_balance_observations.before ?? "unknown"} → {item.credit_balance_observations.current} credits. Settled usage unavailable.</p>}
       </div>)}
       {benchmark && <div aria-label="Independent extraction comparison">
-        <h3>Independent test · {benchmark.cases} cases</h3><p>{benchmark.model} · {benchmark.decoding}</p>
+        <h3>Experimental independent evaluation · {benchmark.cases} cases</h3><p>{benchmark.model} · {benchmark.decoding}</p>
         {metrics.map(metric => <div className="adaptive-metric" key={metric.name}>
           <h4>{metric.name}</h4>
           {arms.map(([letter, arm]) => {
@@ -159,6 +160,8 @@ export function AdaptiveIntelligence() {
           </tbody></table></div>
         </details>
       </div>}
+      {data.shadow_available && <ShadowObservations refreshAdaptive={load} />}
+      <p>AutoScientist training is pending separate authorization and a provider quote.</p>
       <h3>Human feedback</h3>
       <p>{data.feedback.pending ?? 0} pending · {data.feedback.approved ?? 0} approved · {data.feedback.rejected ?? 0} rejected</p>
       <p>{data.candidates.pending} candidate corrections awaiting review · {data.candidates.approved} shareable approved candidates</p>

@@ -46,6 +46,8 @@ project, billing, region and deployer/build permissions. Deploy, verify the auth
 benchmark and the unauthenticated denial, and grant approved reviewers invoker access.
 The full Workspace runs locally against PostgreSQL. Hosting that Workspace also requires
 the database, secrets, images, allowed origins and Google Sign-In configuration.
+See the [final submission checklist](SUBMISSION_CHECKLIST.md) for the exact
+remaining cloud access, build and reviewer-verification steps.
 
 ## Experimental research
 
@@ -62,3 +64,8 @@ Replay’s Adaptive Intelligence panel displays the recorded independent
 aggregate. The result is experimental and the extractor remains unpromoted.
 The 13-scenario deterministic Replay and hosted submission are separate
 from the extraction study. Trained-checkpoint evaluation remains pending.
+
+The optional [shadow pilot](SHADOW.md) compares stored shipping extractions
+with the pinned candidate on consented sources. Observations, reviewed
+learning corrections and timing statistics are separate from shipping
+decisions and the frozen benchmark. The default demo keeps it disabled.
