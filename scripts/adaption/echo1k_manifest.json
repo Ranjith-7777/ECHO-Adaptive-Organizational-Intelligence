@@ -1,0 +1,105 @@
+{
+  "schema_version": "echo-extraction-v3",
+  "audit": {
+    "pool_generated": 3068,
+    "considered": 1412,
+    "validated": 1320,
+    "near_duplicates": 92,
+    "unused_after_quotas": 1656,
+    "validation_rejections": 0,
+    "exact_duplicates": 0
+  },
+  "near_duplicate_threshold": 0.62,
+  "splits": {
+    "train": {
+      "rows": 1200,
+      "sha256": "81d119610d66d93ecd3d2e23c9735294d0802d7ca3f73ccaacb02dd0cee7b12d",
+      "mechanisms": {
+        "antibody": 180,
+        "rewind": 180,
+        "butterfly": 180,
+        "bridge": 180,
+        "blindspot": 180,
+        "negative": 300
+      },
+      "formats": {
+        "financial approval": 158,
+        "meeting transcript": 163,
+        "technical decision": 143,
+        "policy revision": 151,
+        "rejected proposal": 143,
+        "dependency record": 154,
+        "incident postmortem": 149,
+        "operational report": 139
+      },
+      "domains": {
+        "engineering": 134,
+        "finance": 134,
+        "security": 134,
+        "operations": 133,
+        "logistics": 133,
+        "healthcare administration": 133,
+        "manufacturing": 133,
+        "procurement": 133,
+        "software development": 133
+      },
+      "families": 36
+    },
+    "dev": {
+      "rows": 60,
+      "sha256": "b4ae71ad1f79fa0661585a85ed6f936340bb08dfde1d089487d691fa4fa9374e",
+      "mechanisms": {
+        "antibody": 9,
+        "rewind": 9,
+        "butterfly": 9,
+        "bridge": 9,
+        "blindspot": 9,
+        "negative": 15
+      },
+      "formats": {
+        "meeting transcript": 8,
+        "technical decision": 3,
+        "rejected proposal": 10,
+        "financial approval": 9,
+        "policy revision": 9,
+        "operational report": 9,
+        "incident postmortem": 5,
+        "dependency record": 7
+      },
+      "domains": {
+        "theater administration": 31,
+        "water utilities": 29
+      },
+      "families": 8
+    },
+    "test": {
+      "rows": 60,
+      "sha256": "ccd0c205fef18892161300c202e316276b3e9bc63c0ab0cdde5d45a53f21e9e5",
+      "mechanisms": {
+        "antibody": 9,
+        "rewind": 9,
+        "butterfly": 9,
+        "bridge": 9,
+        "blindspot": 9,
+        "negative": 15
+      },
+      "formats": {
+        "dependency record": 9,
+        "rejected proposal": 7,
+        "policy revision": 6,
+        "meeting transcript": 11,
+        "operational report": 5,
+        "financial approval": 8,
+        "incident postmortem": 8,
+        "technical decision": 6
+      },
+      "domains": {
+        "publishing archives": 31,
+        "marine research": 29
+      },
+      "families": 8
+    }
+  },
+  "provider_operations": "none",
+  "training_artifact_sha256": "66aa58324301314c0f0a113ea1e9eba0f6fd113133ce517e6f6cd01e260c0de6"
+}

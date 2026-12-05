@@ -1,5 +1,7 @@
 # Adaption Labs for ECHO
 
+See [ECHO-1K supervised fine-tuning](ECHO_1K.md) for the synthetic AutoScientist corpus, training plan, independent evaluation and model registry.
+
 The offline Adaption workflow uses ECHO's Extraction schema and premise registry. Optional local few-shot retrieval adds approved examples to provider-approved document extraction. EGER, authorization, temporal filtering, Guard verdicts and alert routing are unchanged.
 
 ## What was measured
