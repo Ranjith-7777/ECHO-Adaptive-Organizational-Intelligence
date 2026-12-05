@@ -1,66 +1,152 @@
-from .auth import Identity
-from .evidence import can_read_document, verified_citation
-from .models import IntelligenceItem, Verdict, now_utc
+"""Route premise changes through authorized, explicitly documented relationships."""
+
+import re
+from collections import deque
+from itertools import islice
+
+from .auth import Identity, LEGACY
+from .evidence import authorized_view, verified_citation
+from .models import Scope, now_utc
+from .proactive import save_alert
+from .registry import PREMISE_REGISTRY
 
 
-def route_revision_impacts(store, changed_document):
-    """Evaluate rejected decisions from the authorized recipient's perspective."""
-    cutoff = now_utc()
-    for alternative in store.alternatives.values():
-        if alternative.organization_id != changed_document.organization_id or not alternative.owner_user_id:
-            continue
-        if alternative.project != changed_document.project:
-            continue
-        actor = Identity(alternative.owner_user_id, frozenset({"member"}),
-                         alternative.organization_id, alternative.department_id)
+DEPENDENCY = re.compile(r"^Depends on:\s*(.+?)\s*$", re.I | re.M)
+BUDGET = "budget.monthly_cap"
 
-        def visible(citation):
-            document = store.documents.get(citation.document_id)
-            return (document is not None and can_read_document(document, actor)
-                    and document.doc_date <= cutoff and bool(verified_citation(document, citation.quote)))
 
-        if not visible(alternative.citation):
+def scope_for(document):
+    return Scope(organization="nexus" if document.organization_id == LEGACY else document.organization_id,
+                 project=document.project, service=document.service, environment=document.environment, resource=document.resource)
+
+
+def revisions_for(view, key, scope, cutoff):
+    return sorted((rev for rev in view.premises if rev.key == key and rev.scope.project == scope.project
+                   and rev.valid_from <= cutoff and (rev.valid_to is None or cutoff < rev.valid_to)
+                   and all(getattr(rev.scope, field) in (None, getattr(scope, field))
+                           for field in ("service", "environment", "resource"))),
+                  key=lambda rev: (sum(getattr(rev.scope, field) is not None
+                                       for field in ("service", "environment", "resource")),
+                                   rev.valid_from, rev.known_at, rev.id), reverse=True)
+
+
+def change_description(key, old, new):
+    return f"{key}: {old} → {new}"
+
+
+def reconsider(view, store, actor, changed, cutoff):
+    for alternative in view.alternatives.values():
+        source = view.documents[alternative.citation.document_id]
+        if source.project != changed.project or (actor.organization_id != LEGACY and source.owner_user_id != actor.name):
             continue
-        policy_key = alternative.blocker_key
-        budget_key = "budget.monthly_cap"
-        relevant_keys = {policy_key, budget_key} if alternative.estimated_cost is not None else {policy_key}
-        revisions = [revision for revision in store.premises
-                     if revision.organization_id == actor.organization_id
-                     and revision.key in relevant_keys and revision.evidence and visible(revision.evidence)
-                     and revision.known_at <= cutoff and revision.valid_from <= cutoff
-                     and (revision.valid_to is None or cutoff < revision.valid_to)
-                     and revision.scope.project == alternative.project
-                     and all(getattr(revision.scope, field) in (None, getattr(alternative.scope, field))
-                             for field in ("service", "environment", "resource"))]
-        if changed_document.id != alternative.citation.document_id and not any(
-            revision.evidence.document_id == changed_document.id for revision in revisions
-        ):
+        policy = revisions_for(view, alternative.blocker_key, alternative.scope, cutoff)
+        budget = revisions_for(view, BUDGET, alternative.scope, cutoff) if alternative.estimated_cost is not None else []
+        latest = [*policy[:1], *budget[:1]]
+        evidence = [alternative.citation, *(r.evidence for r in latest)]
+        if changed.id != source.id and not any(r.evidence.document_id == changed.id for r in latest):
             continue
-        latest = {}
-        for revision in sorted(revisions, key=lambda item: (item.scope.specificity(), item.valid_from, item.known_at, item.id)):
-            latest[revision.key] = revision
-        if changed_document.id != alternative.citation.document_id and not any(
-            revision.evidence.document_id == changed_document.id for revision in latest.values()
-        ):
+        if len({c.document_id for c in evidence}) < 2 and actor.organization_id != LEGACY:
             continue
-        ownership = {"organization_id": actor.organization_id, "department_id": actor.department_id,
-                     "owner_user_id": actor.name}
-        citations = [alternative.citation, *(item.evidence for item in latest.values()
-                    if item.evidence.document_id != alternative.citation.document_id)]
-        if len(citations) < 2:
+        changed_values = [change_description(r.key, previous.value if previous else
+                          alternative.blocker_value if r.key == alternative.blocker_key else "unknown", r.value)
+                          for r, previous in [(seq[0], seq[1] if len(seq) > 1 else None)
+                                              for seq in (policy, budget) if seq]]
+        activation = (alternative.id, tuple((r.key, r.value) for r in latest))
+        # Suppress a re-upload of the same effective facts, including equivalent evidence.
+        if changed.id != source.id and any(len(seq) > 1 and seq[0].value == seq[1].value
+                                            and seq[0].evidence.document_id == changed.id for seq in (policy, budget)):
             continue
-        eligible = policy_key in latest and latest[policy_key].value != alternative.blocker_value
-        if alternative.estimated_cost is not None:
-            eligible = eligible and budget_key in latest and alternative.estimated_cost <= latest[budget_key].value
-        for mechanism in ("BUTTERFLY", "REWIND") if eligible else ("BUTTERFLY",):
-            if any(item.mechanism == mechanism and item.affected_ids == [alternative.id]
-                   and {(c.document_id, c.quote) for c in item.citations} == {(c.document_id, c.quote) for c in citations}
-                   for item in store.intelligence):
+        recipient = source.team
+        yield save_alert(
+            store, actor, "BUTTERFLY", activation, title="A rejected decision depends on revised premises",
+            detail="Review the revised premise against the documented decision.", citations=evidence,
+            affected_ids=[alternative.id], premise_changes=changed_values,
+            dependency_paths=[[r.key, source.title] for r in latest], target_department=recipient,
+            recommendation="Check which original assumptions still hold.",
+        )
+        policy_resolved = policy and type(policy[0].value) is bool and policy[0].value != alternative.blocker_value
+        budget_resolved = alternative.estimated_cost is None or (budget and alternative.estimated_cost <= budget[0].value)
+        if policy_resolved and budget_resolved:
+            yield save_alert(
+                store, actor, "REWIND", activation, title=f"Reconsider: {alternative.title}",
+                detail="The recorded policy blocker has changed and any documented cost fits the current budget.",
+                citations=evidence, affected_ids=[alternative.id], premise_changes=changed_values,
+                applicability=["Remaining implementation, capacity, and approval prerequisites are unverified."],
+                recommendation="Reopen the decision and verify feasibility with the original stakeholders.",
+                target_department=recipient,
+            )
+
+
+def dependency_briefs(view, store, actor, changed, cutoff):
+    nodes = {doc.id: doc for doc in view.documents.values()
+             if doc.doc_type in {"decision", "proposal", "dependency", "postmortem", "experience"}}
+    references = {}
+    for doc in nodes.values():
+        references.setdefault((doc.project.casefold(), doc.title.casefold()), []).append(doc.id)
+    outgoing = {}
+    for doc in nodes.values():
+        for match in islice(DEPENDENCY.finditer(doc.content), 12):
+            reference = match[1].strip()
+            if reference in PREMISE_REGISTRY:
+                upstream = reference
+            else:
+                project, sep, title = reference.partition(" / ")
+                candidates = references.get(((project if sep else doc.project).casefold(),
+                                             (title if sep else reference).casefold()), [])
+                if len(candidates) != 1:
+                    continue
+                upstream = candidates[0]
+            citation = verified_citation(doc, match[0].strip())
+            outgoing.setdefault(upstream, []).append((doc.id, citation))
+    for edge in view.dependencies:
+        if edge.target_kind != "alternative" and edge.target_id in nodes:
+            outgoing.setdefault(edge.source_key, []).append((edge.target_id, edge.citation))
+    for rev in view.premises:
+        if rev.evidence.document_id != changed.id:
+            continue
+        frontier = deque()
+        for target, citation in outgoing.get(rev.key, []):
+            current = revisions_for(view, rev.key, scope_for(nodes[target]), cutoff)
+            if len(current) > 1 and current[0].id == rev.id and current[1].value != rev.value:
+                frontier.append((target, [rev.key], [citation, rev.evidence, current[1].evidence],
+                                 change_description(rev.key, current[1].value, rev.value)))
+        visited = set()
+        while frontier and len(visited) < 40:
+            target, path, evidence, change = frontier.popleft()
+            if target in visited:
                 continue
-            store.intelligence.append(IntelligenceItem(
-                **ownership, mechanism=mechanism, verdict=Verdict.VERIFY,
-                title=f"Reconsider: {alternative.title}" if mechanism == "REWIND" else "A decision dependency changed",
-                detail=("The shared policy and any recorded budget prerequisites support reconsideration."
-                        if mechanism == "REWIND" else "Review the revised premise against the original decision."),
-                citations=citations, affected_ids=[alternative.id],
-            ))
+            visited.add(target)
+            doc = nodes[target]
+            direct = len(path) == 1
+            path = [*path, doc.title]
+            if actor.organization_id == LEGACY or doc.owner_user_id == actor.name:
+                yield save_alert(
+                    store, actor, "BUTTERFLY", (rev.id, target),
+                    title=f"Review decision dependencies: {doc.title}",
+                    detail=("A premise cited directly by this record changed."
+                            if direct else "A documented upstream dependency changed. Review potential downstream impact."),
+                    citations=evidence, affected_ids=[target], premise_changes=[change], dependency_paths=[path],
+                    applicability=["Direct premise revision" if direct else "Potential downstream impact"],
+                    recommendation="Verify whether the decision still holds under the current conditions.",
+                    target_department=doc.team,
+                )
+            if len(path) < 5:
+                frontier.extend((next_id, path, [*evidence, edge], change)
+                                for next_id, edge in outgoing.get(target, []) if next_id not in visited)
+
+
+def route_revision_impacts(store, changed, uploader):
+    """Run both decision mechanisms with a bounded alert budget per recipient."""
+    cutoff = now_utc()
+    actors = {(uploader.name, uploader.department_id): uploader}
+    if uploader.organization_id != LEGACY:
+        for doc in store.documents.values():
+            if doc.organization_id == uploader.organization_id and doc.owner_user_id:
+                actors.setdefault((doc.owner_user_id, doc.department_id), Identity(
+                    doc.owner_user_id, frozenset({"member"}), doc.organization_id, doc.department_id))
+    for actor in actors.values():
+        view = authorized_view(store, actor, cutoff)
+        if changed.id not in view.documents:
+            continue
+        for generator in (reconsider, dependency_briefs):
+            list(islice(generator(view, store, actor, changed, cutoff), 4))

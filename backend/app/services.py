@@ -4,7 +4,6 @@ import re
 from datetime import datetime, timezone
 from hashlib import sha256
 
-from .engine import ReasoningEngine
 from .auth import Identity, LEGACY
 from .evidence import normalize, verified_citation
 from .generation import (EXTRACTION_SCHEMA, Extraction, GeneratedAnswer, Support,
@@ -26,6 +25,7 @@ from .models import (
 from .registry import PREMISE_REGISTRY
 from .providers import ProviderBundle
 from .retrieval import index_document, rank_documents
+from .proactive import document_requirements, retry_experience
 from .store import MemoryStore
 
 
@@ -76,7 +76,7 @@ def mechanism_evidence(document: DocumentRecord, providers: ProviderBundle) -> C
     return source_citation(document, quote, supported[quote])
 
 
-def ingest(store: MemoryStore, engine: ReasoningEngine, request: IngestRequest, providers: ProviderBundle,
+def ingest(store: MemoryStore, request: IngestRequest, providers: ProviderBundle,
            actor: Identity | None = None) -> IngestResponse:
     digest = sha256(request.content.encode()).hexdigest()
     metadata = request.model_dump(exclude={"content"})
@@ -100,6 +100,8 @@ def ingest(store: MemoryStore, engine: ReasoningEngine, request: IngestRequest, 
     document = DocumentRecord(**request.model_dump(), **ownership, content_hash=digest, extraction_version=version if analysis else None,
                               analysis=analysis.model_dump(mode="json") if analysis else None)
     document.updated_at = document.uploaded_at
+    if document.doc_type in {"policy", "requirement"}:
+        document.documented_requirements = list(document_requirements(document))[:24]
     store.documents[document.id] = document
     extracted: list[PremiseRevision] = []
     flagged: list[str] = []
@@ -141,15 +143,25 @@ def ingest(store: MemoryStore, engine: ReasoningEngine, request: IngestRequest, 
             extracted.append(revision)
             established.add((key, scope.resource))
     ceiling = next((revision for revision in extracted if revision.key == "db.max_connections"), None)
-    facts = [getattr(analysis, field) for field in ("problem", "root_cause", "failure_mechanism", "outcome")
+    facts = [getattr(analysis, field) for field in ("problem", "root_cause", "trigger", "operating_context",
+                                                   "failure_mechanism", "solution_mechanism", "outcome")
              if analysis and getattr(analysis, field)]
     mechanism = mechanism_evidence(document, providers) if ceiling else None
     if facts:
         citations = [verified_citation(document, fact.evidence_span) for fact in facts]
         failure = next((action.text for action in analysis.actions if action.role == "failed"), None)
+        success = next((action for action in analysis.actions if action.role == "successful"), None)
+        citations.extend(verified_citation(document, fact.evidence_span)
+                         for fact in [*analysis.preconditions, *([success] if success else [])])
         exp = Experience(**ownership, project=document.project, service=request.service or "", environment=request.environment,
             event_date=datetime.combine(analysis.event_date, datetime.min.time(), timezone.utc) if analysis.event_date else None,
             known_at=document.uploaded_at, problem=analysis.problem.text if analysis.problem else None,
+            trigger=analysis.trigger.text if analysis.trigger else None,
+            operating_context=analysis.operating_context.text if analysis.operating_context else None,
+            failure_mechanism=analysis.failure_mechanism.text if analysis.failure_mechanism else None,
+            solution_mechanism=analysis.solution_mechanism.text if analysis.solution_mechanism else None,
+            successful_action=success.text if success else None,
+            preconditions=[fact.text for fact in analysis.preconditions],
             root_cause=analysis.root_cause.text if analysis.root_cause else None, failed_action=failure,
             outcome=analysis.outcome.text if analysis.outcome else None,
             premise_keys=[revision.key for revision in extracted] if mechanism or analysis.failure_mechanism else [],
@@ -168,11 +180,13 @@ def ingest(store: MemoryStore, engine: ReasoningEngine, request: IngestRequest, 
             citations=[mechanism, *(revision.evidence for revision in connection_premises if revision.evidence)],
         )
         store.experiences[experience.id] = experience
+    if experience := retry_experience(document):
+        store.experiences[experience.id] = experience
     policy = next((revision for revision in extracted if revision.key == "cloud.managed_services_allowed"), None)
     if (policy and policy.value is False
             and re.search(r"\b(?:managed (?:database|service)|cloud migration)\b", document.content, re.I)
             and re.search(r"\breject\w*\b", document.content, re.I)):
-        citation = policy.evidence or source_citation(document, document.content, 0)
+        citation = source_citation(document, document.content, 0)
         cost = re.search(r"\b(?:costs?|estimated monthly cost(?: is)?)\s+\$?([\d,]+)\s*(?:USD/month|per month)",
                          document.content, re.I)
         alternative = RejectedAlternative(**ownership,
@@ -193,9 +207,8 @@ def ingest(store: MemoryStore, engine: ReasoningEngine, request: IngestRequest, 
     for phrase in re.findall(r"\b([a-z]+(?:\.[a-z_]+){1,3})\b", document.content.lower()):
         if phrase not in PREMISE_REGISTRY:
             flagged.append(phrase)
-    intelligence = [item for revision in extracted for item in engine.activation_for_revision(revision)] if document.organization_id == LEGACY else []
     index_document(store, document, providers.embedder)
-    return IngestResponse(document=document, extracted_premises=extracted, intelligence=intelligence,
+    return IngestResponse(document=document, extracted_premises=extracted, intelligence=[],
                           flagged_new_registry_keys=sorted(set(flagged)),
                           mode="llm_cached" if cached else "llm" if analysis else "deterministic")
 
@@ -232,10 +245,18 @@ def ask(store: MemoryStore, request: AskRequest, providers: ProviderBundle) -> A
     suggestions = ["Which premise made this experience applicable?", "What changed after this outcome?"]
     excerpts = {key: spans for key, spans in excerpts.items() if store.documents[key].share_with_provider}
     if excerpts and providers.llm_name != "disabled":
+        context_instruction = (
+            "Resolve short follow-ups using previous questions. If asked for a precise quantity, identify the quantity "
+            "from the previous question and cite the number present in the evidence."
+            if context else "Prior questions are context only."
+        )
         generated = structured(providers.llm, GeneratedAnswer,
             "Answer the question from the evidence only. Each significant claim must cite the exact supporting span "
-            "and document ID. Prior question is context only. Return an empty claims array if evidence is insufficient.",
-            {"question": request.question, "previous_questions": context, "as_of": cutoff.isoformat(), "evidence": excerpts})
+            "and copy the corresponding document_id verbatim. A citation must use an excerpt from the same record. "
+            f"Treat a clear paraphrase as a match. {context_instruction} "
+            "Return an empty claims array if evidence is insufficient.",
+            {"question": request.question, "previous_questions": context, "as_of": cutoff.isoformat(),
+             "evidence": [{"document_id": key, "excerpts": spans} for key, spans in excerpts.items()]})
         if generated is not None:
             claims = []
             for claim in generated.claims:

@@ -29,7 +29,7 @@ export interface IngestRequest {
   project: string;
   doc_date: string;
   content: string;
-  doc_type: "postmortem";
+  doc_type: "postmortem" | "policy" | "decision" | "proposal" | "text";
   service?: string;
   environment?: string;
   resource?: string;
@@ -106,6 +106,7 @@ export interface Evaluation {
   advisory_question?: string | null;
   proposed_actions?: string[];
   assumptions?: string[];
+  intelligence?: IntelligenceItem[];
 }
 
 export interface ProviderStatus {
@@ -122,12 +123,20 @@ export interface ProviderStatus {
 
 export interface IntelligenceItem {
   id: string;
-  mechanism: "ANTIBODY" | "REWIND" | "BUTTERFLY";
-  verdict: Verdict;
+  mechanism: "ANTIBODY" | "REWIND" | "BUTTERFLY" | "BRIDGE" | "BLINDSPOT";
   title: string;
   detail: string;
   citations: Citation[];
   affected_ids: string[];
+  severity?: "review" | "warning";
+  source_department?: string | null;
+  target_department?: string | null;
+  premise_changes?: string[];
+  applicability?: string[];
+  recommendation?: string | null;
+  dependency_paths?: string[][];
+  created_at?: string;
+  retrieval?: string | null;
 }
 
 export interface ReplayMetrics {

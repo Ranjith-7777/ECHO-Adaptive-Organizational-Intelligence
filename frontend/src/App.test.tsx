@@ -80,6 +80,26 @@ describe("ECHO shell", () => {
 });
 
 describe("Guard verification", () => {
+  it("shows the backend brief beside a separate Guard verdict with evidence and paths", async () => {
+    fetchMock.mockResolvedValueOnce(reply({
+      ...verification, verdict: "SILENT", questions: [], checks: [],
+      intelligence: ["ANTIBODY", "REWIND", "BUTTERFLY", "BRIDGE", "BLINDSPOT"].map((mechanism) => ({
+        id: mechanism, mechanism, severity: "review", title: `${mechanism} fixture`,
+        detail: "Server explanation", citations: [{ ...citation, department: "Engineering" }],
+        applicability: ["Verify shared storage"], recommendation: "Review the source",
+        dependency_paths: mechanism === "BUTTERFLY" ? [["Capacity", "Rollout"]] : [],
+      })),
+    }));
+    render(<App />);
+    click("Check organizational memory");
+    expect(await screen.findByLabelText("Proposal intelligence")).toBeInTheDocument();
+    for (const mechanism of ["ANTIBODY", "REWIND", "BUTTERFLY", "BRIDGE", "BLINDSPOT"]) {
+      expect(screen.getByRole("heading", { name: `${mechanism} fixture` })).toBeVisible();
+    }
+    expect(screen.getByText("Dependency paths")).toBeInTheDocument();
+    expect(screen.getByText("Capacity → Rollout")).toBeInTheDocument();
+  });
+
   it("validates and submits real source details, then renders the server's updated verdict", async () => {
     fetchMock.mockResolvedValueOnce(reply(verification))
       .mockResolvedValueOnce(reply({ detail: "Answer does not match an open premise question" }, 422))

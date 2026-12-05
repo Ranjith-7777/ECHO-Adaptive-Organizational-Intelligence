@@ -47,11 +47,13 @@ def authorized_view(store: MemoryStore, actor: Identity, cutoff: datetime | None
     view.evaluations = {key: value for key, value in store.evaluations.items()
                         if value.organization_id == actor.organization_id and value.owner == actor.name
                         and all(map(supported, value.citations))
-                        and all(not p.evidence or supported(p.evidence) for p in value.draft_answers.values())}
+                        and all(not p.evidence or supported(p.evidence) for p in value.draft_answers.values())
+                        and all(all(map(supported, item.citations)) for item in value.intelligence)}
     view.intelligence = [value for value in store.intelligence
-                         if value.organization_id == actor.organization_id and value.citations
-                         and (actor.organization_id == LEGACY or value.owner_user_id == actor.name
-                              or value.department_id == actor.department_id)
+                         if value.organization_id == actor.organization_id and value.citations and value.created_at <= cutoff
+                         and (value.trigger_document_id is None or value.trigger_document_id in view.documents)
+                         and (value.owner_user_id == actor.name or not value.personal
+                              and (actor.organization_id == LEGACY or value.department_id == actor.department_id))
                          and all(map(supported, value.citations))]
     view.alternatives = {key: value for key, value in store.alternatives.items() if supported(value.citation)}
     view.dependencies = [value for value in store.dependencies if supported(value.citation)]

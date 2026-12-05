@@ -115,7 +115,8 @@ class PostgresRepository:
                  item.uploaded_at, item.doc_date, item.access_roles, item.content_hash,
                  Jsonb(item.model_dump(mode="json", include={"service", "environment", "resource",
                                                             "analysis", "extraction_version", "share_with_provider",
-                                                            "source_type", "source_metadata", "updated_at"})),
+                                                            "source_type", "source_metadata", "updated_at",
+                                                            "documented_requirements"})),
                  item.organization_id, item.department_id, item.owner_user_id, item.visibility),
             )
             db.execute(

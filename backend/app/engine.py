@@ -7,7 +7,6 @@ from .models import (
     Citation,
     EvaluateRequest,
     Evaluation,
-    IntelligenceItem,
     PremiseAnswer,
     PremiseRevision,
     Question,
@@ -210,37 +209,31 @@ class ReasoningEngine:
                     checks.append(RuleCheck(family=family, expression=expression, observed=str(left), threshold=str(right), passed=passed))
 
         if self.providers and self.providers.llm_name != "disabled":
-            from .evidence import normalize, verified_citation
-            from .generation import GuardAdvisory, Support, structured
+            from .evidence import verified_citation
+            from .generation import GuardAdvisory, structured
             from .retrieval import rank_documents
 
             candidates = {doc.id: doc for doc in self.store.documents.values()
                           if doc.share_with_provider and doc.doc_date <= as_of and doc.uploaded_at <= as_of
                           and doc.environment in (None, request.environment)
-                          and doc.analysis and (doc.analysis.get("failure_mechanism") or doc.analysis.get("problem"))}
+                          and doc.analysis and doc.analysis.get("failure_mechanism")}
             ranked, provider_retrieval = rank_documents(self.store, candidates, request.text[:3000], self.providers.embedder)
-            excerpts = {key: candidates[key].content[:1400] for key in ranked[:2]}
+            excerpts = [citation for key in ranked[:2]
+                        if (citation := verified_citation(candidates[key],
+                            candidates[key].analysis["failure_mechanism"]["evidence_span"]))]
             if excerpts:
                 retrieval = provider_retrieval
                 result = structured(self.providers.llm, GuardAdvisory,
-                    "Select one relevant historical failure mechanism, if any. State what happened historically. "
-                    "Cite an exact source quote and document ID. Propose a short question about what the current draft "
-                    "should verify. Do not predict failure, give a verdict or invent facts about the draft.",
-                    {"draft": request.text[:3500], "evidence": excerpts})
-                if result and result.precedent:
-                    precedent = result.precedent
-                    sources = [verified_citation(candidates[ref.document_id], ref.evidence_span)
-                               for ref in precedent.sources if ref.document_id in excerpts
-                               and normalize(ref.evidence_span) in normalize(excerpts[ref.document_id])]
-                    if all(sources) and len(sources) == len(precedent.sources):
-                        support = structured(self.providers.llm, Support,
-                            "Are all historical facts in the claim explicitly supported by the quotes?",
-                            {"claim": precedent.text, "quotes": [source.quote for source in sources]})
-                        if support and support.supported:
-                            advisory = precedent.text
-                            advisory_question = result.question or advisory_question
-                            citations.extend(sources)
-                            mode = "llm_assisted"
+                    "Choose a historical failure relevant to the draft. Set document_id to the exact ID supplied "
+                    "for the selected evidence, or null if unrelated. Offer one verification question. "
+                    "Recognize paraphrases such as SQL pools and database sessions. Do not give a verdict.",
+                    {"draft": request.text[:3500], "evidence": [
+                        {"document_id": item.document_id, "quote": item.quote} for item in excerpts]})
+                if result and (citation := next((item for item in excerpts if item.document_id == result.document_id), None)):
+                    advisory = citation.quote
+                    advisory_question = result.question or advisory_question
+                    citations.append(citation)
+                    mode = "llm_assisted"
         citations = list({(c.document_id, c.locator, c.quote): c for c in citations}.values())
         if not comparable:
             verdict, summary = Verdict.SILENT, "No supported risk rule matched this draft."
@@ -295,44 +288,4 @@ class ReasoningEngine:
             updated.summary = "The current scoped premise changed and all applicable checks now pass. " + updated.summary
         self.store.evaluations[updated.id] = updated
         return updated
-
-    def activation_for_revision(self, revision: PremiseRevision) -> list[IntelligenceItem]:
-        items: list[IntelligenceItem] = []
-        for alternative in self.store.alternatives.values():
-            if alternative.blocker_key == revision.key and alternative.scope.compatible_with(revision.scope) and revision.value != alternative.blocker_value:
-                items.append(IntelligenceItem(
-                    mechanism="REWIND",
-                    verdict=Verdict.VERIFY,
-                    title=f"Reconsider: {alternative.title}",
-                    detail="The documented blocker has changed. Revalidate the alternative's remaining prerequisites before adoption.",
-                    citations=[alternative.citation] + ([revision.evidence] if revision.evidence else []),
-                    affected_ids=[alternative.id],
-                ))
-        frontier = [revision.key]
-        visited: set[str] = set()
-        depth = 0
-        affected: list[str] = []
-        citations: list[Citation] = []
-        while frontier and depth < 3:
-            current = frontier.pop(0)
-            if current in visited:
-                continue
-            visited.add(current)
-            for dep in self.store.dependencies:
-                alternative = self.store.alternatives.get(dep.target_id)
-                if dep.source_key == current and (alternative is None or alternative.scope.compatible_with(revision.scope)):
-                    affected.append(dep.target_id)
-                    citations.append(dep.citation)
-            depth += 1
-        if affected:
-            items.append(IntelligenceItem(
-                mechanism="BUTTERFLY",
-                verdict=Verdict.VERIFY,
-                title=f"{len(set(affected))} dependent record(s) need review",
-                detail=f"A bounded dependency traversal from {revision.key} found records whose supporting premise changed.",
-                citations=list({(c.document_id, c.locator): c for c in citations + ([revision.evidence] if revision.evidence else [])}.values()),
-                affected_ids=sorted(set(affected)),
-            ))
-        self.store.intelligence.extend(items)
-        return items
 

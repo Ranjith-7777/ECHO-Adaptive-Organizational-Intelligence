@@ -81,6 +81,12 @@ class PremiseRevision(TypedPremise, Ownership):
     is_registry_key: bool = True
 
 
+class DocumentedRequirement(BaseModel):
+    applicable_activity: str
+    consideration: str
+    citation: Citation
+
+
 class DocumentRecord(Ownership):
     id: str = Field(default_factory=lambda: f"doc_{uuid4().hex[:12]}")
     title: str
@@ -102,6 +108,7 @@ class DocumentRecord(Ownership):
     source_type: Literal["manual", "google_drive", "google_docs", "gmail", "google_calendar"] = "manual"
     source_metadata: dict[str, Any] = Field(default_factory=dict)
     updated_at: datetime | None = None
+    documented_requirements: list[DocumentedRequirement] = Field(default_factory=list)
 
 
 class Experience(Ownership):
@@ -117,6 +124,12 @@ class Experience(Ownership):
     environment: str | None = None
     premise_keys: list[str]
     citations: list[Citation]
+    trigger: str | None = None
+    operating_context: str | None = None
+    failure_mechanism: str | None = None
+    solution_mechanism: str | None = None
+    successful_action: str | None = None
+    preconditions: list[str] = Field(default_factory=list)
 
 
 class Dependency(BaseModel):
@@ -192,6 +205,7 @@ class Evaluation(Ownership):
     advisory: str | None = None
     advisory_question: str | None = None
     retrieval: str | None = None
+    intelligence: list[IntelligenceItem] = Field(default_factory=list)
 
 
 class PremiseAnswer(BaseModel):
@@ -219,13 +233,24 @@ class IngestRequest(BaseModel):
 
 class IntelligenceItem(Ownership):
     id: str = Field(default_factory=lambda: f"intel_{uuid4().hex[:12]}")
-    mechanism: Literal["ANTIBODY", "REWIND", "BUTTERFLY"]
-    verdict: Verdict
+    mechanism: Literal["ANTIBODY", "REWIND", "BUTTERFLY", "BRIDGE", "BLINDSPOT"]
+    verdict: Verdict | None = None  # Legacy persisted alerts
     title: str
     detail: str
     citations: list[Citation]
     affected_ids: list[str] = Field(default_factory=list)
     created_at: datetime = Field(default_factory=now_utc)
+    severity: Literal["review", "warning"] = "review"
+    source_department: str | None = None
+    target_department: str | None = None
+    premise_changes: list[str] = Field(default_factory=list)
+    applicability: list[str] = Field(default_factory=list)
+    recommendation: str | None = None
+    dependency_paths: list[list[str]] = Field(default_factory=list)
+    fingerprint: str | None = None
+    retrieval: str | None = None
+    personal: bool = False
+    trigger_document_id: str | None = None
 
 
 class IngestResponse(BaseModel):

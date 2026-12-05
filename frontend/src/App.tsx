@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { api } from "./api";
-import type { Citation, Department, EvaluateRequest, Evaluation, IngestResponse, IntelligenceItem, MemoryDocument, PremiseAnswer, PremiseRevision, Profile, ReplayMetrics, Verdict, Visibility } from "./types";
+import type { Citation, Department, EvaluateRequest, Evaluation, IngestRequest, IngestResponse, IntelligenceItem, MemoryDocument, PremiseAnswer, PremiseRevision, Profile, ReplayMetrics, Verdict, Visibility } from "./types";
 
 type Tab = "Workspace" | "Ask ECHO" | "Memory" | "Replay";
 
@@ -115,6 +115,27 @@ function VerificationForm({ question, sources, busy, onAnswer }: {
   </form>;
 }
 
+function IntelligenceCard({ item }: { item: IntelligenceItem }) {
+  const departments = [...new Set([item.source_department, ...item.citations.map((c) => c.department)].filter(Boolean))];
+  return <article className="activation">
+    <div className="activation-top">
+      <span className={`mechanism mechanism-${item.mechanism.toLowerCase()}`}>{item.mechanism}</span>
+      {item.severity && <small>{item.severity === "warning" ? "Warning" : "Review"}</small>}
+    </div>
+    <h3>{item.title}</h3>
+    <p>{item.detail}</p>
+    {!!departments.length && <p><strong>Contributors</strong> {departments.join(", ")}</p>}
+    {item.target_department && <p><strong>For</strong> {item.target_department}</p>}
+    {[...(item.premise_changes ?? []), ...(item.applicability ?? [])].map((line) => <p key={line}>{line}</p>)}
+    {item.recommendation && <p><strong>Next step</strong> {item.recommendation}</p>}
+    {!!item.dependency_paths?.length && <details>
+      <summary>Dependency paths</summary>
+      <ul>{item.dependency_paths.map((path) => <li key={path.join(" → ")}>{path.join(" → ")}</li>)}</ul>
+    </details>}
+    <Evidence citations={item.citations} />
+  </article>;
+}
+
 function Workspace({ uploads }: { uploads: IngestResponse[] }) {
   const [draft, setDraft] = useState<EvaluateRequest>({
     project: "Atlas", service: "checkout-api", environment: "production", text: initialDraft,
@@ -124,7 +145,20 @@ function Workspace({ uploads }: { uploads: IngestResponse[] }) {
   const [checkedUploadCount, setCheckedUploadCount] = useState(0);
   const [pending, setPending] = useState<"check" | "answer" | null>(null);
   const [error, setError] = useState("");
+  const [briefOpen, setBriefOpen] = useState(false);
+  const [brief, setBrief] = useState<IntelligenceItem[]>([]);
+  const [briefStatus, setBriefStatus] = useState("");
   const draftVersion = useRef(0);
+
+  async function refreshBrief() {
+    setBriefStatus("Loading intelligence…");
+    try {
+      setBrief(await api.intelligence());
+      setBriefStatus("");
+    } catch (err) {
+      setBriefStatus(errorMessage(err, "Could not load the intelligence brief."));
+    }
+  }
 
   function edit(field: keyof EvaluateRequest, value: string) {
     draftVersion.current += 1;
@@ -227,7 +261,22 @@ function Workspace({ uploads }: { uploads: IngestResponse[] }) {
           {evaluation.assumptions?.map((assumption, index) => <p key={index}>Assumption: {assumption}</p>)}
         </details>}
         <Evidence citations={evaluation.citations} />
+        {!!evaluation.intelligence?.length && <section className="activation-list" aria-label="Proposal intelligence">
+          {evaluation.intelligence.map((item) => <IntelligenceCard key={item.id} item={item} />)}
+        </section>}
       </>}
+      <details className="intelligence-brief" onToggle={(event) => {
+        setBriefOpen(event.currentTarget.open);
+        if (event.currentTarget.open) void refreshBrief();
+      }}>
+        <summary>Organizational intelligence brief</summary>
+        {briefOpen && <>
+          <button className="secondary" type="button" onClick={() => void refreshBrief()}>Refresh brief</button>
+          {briefStatus && <p role="status">{briefStatus}</p>}
+          {!briefStatus && !brief.length && <p>No alerts to review.</p>}
+          <div className="activation-list">{brief.slice(0, 20).map((item) => <IntelligenceCard key={item.id} item={item} />)}</div>
+        </>}
+      </details>
     </aside>
   </div>;
 }
@@ -273,6 +322,7 @@ function Memory({ active, uploads, onIngest, profile }: {
   const [fields, setFields] = useState({ title: "", team: "", project: "", service: "", environment: "", resource: "", date: "", content: "" });
   const [shareWithProvider, setShareWithProvider] = useState(false);
   const [visibility, setVisibility] = useState<Visibility>("PRIVATE");
+  const [documentType, setDocumentType] = useState<IngestRequest["doc_type"]>("postmortem");
   const [file, setFile] = useState<File | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const [items, setItems] = useState<IntelligenceItem[]>([]);
@@ -337,7 +387,7 @@ function Memory({ active, uploads, onIngest, profile }: {
         return;
       }
       onIngest(await api.ingest({
-        title, team, project, doc_date: date.toISOString(), content, doc_type: "postmortem",
+        title, team, project, doc_date: date.toISOString(), content, doc_type: documentType,
         ...(fields.service.trim() && { service: fields.service.trim() }),
         ...(fields.environment.trim() && { environment: fields.environment.trim() }),
         ...(fields.resource.trim() && { resource: fields.resource.trim() }),
@@ -358,6 +408,13 @@ function Memory({ active, uploads, onIngest, profile }: {
       <fieldset className="form-stack" disabled={busy}>
         <div className="field-grid upload-metadata">
           <label>Title<input value={fields.title} onChange={(e) => edit("title", e.target.value)} /></label>
+          <label>Document type<select value={documentType} onChange={(e) => setDocumentType(e.target.value as IngestRequest["doc_type"])}>
+            <option value="postmortem">Postmortem</option>
+            <option value="policy">Policy or requirement</option>
+            <option value="decision">Decision</option>
+            <option value="proposal">Proposal</option>
+            <option value="text">Other update</option>
+          </select></label>
           <label>Project<input value={fields.project} onChange={(e) => edit("project", e.target.value)} /></label>
           {profile?.mode === "google" ? <label>Visibility<select value={visibility} onChange={(e) => setVisibility(e.target.value as Visibility)}>
             <option value="PRIVATE">Private · only you</option><option value="DEPARTMENT">Department · {profile.department_name}</option>
@@ -399,7 +456,7 @@ function Memory({ active, uploads, onIngest, profile }: {
         <p>{latest.intelligence.length} activation(s) returned for this upload.</p>
       </article>}
       {intelligenceError && <p className="error" role="alert">{intelligenceError}</p>}
-      {activations.length ? activations.map((item) => <article className="activation" key={item.id}><div className="activation-top"><span className={`mechanism mechanism-${item.mechanism.toLowerCase()}`}>{item.mechanism}</span><StatusPill verdict={item.verdict} /></div><h3>{item.title}</h3><p>{item.detail}</p><div className="affected">{item.affected_ids.map((id) => <span key={id}>{id}</span>)}</div><Evidence citations={item.citations} /></article>) : !intelligenceError && <div className="empty-list">No activations to display.</div>}
+      {activations.length ? activations.map((item) => <IntelligenceCard key={item.id} item={item} />) : !intelligenceError && <div className="empty-list">No activations to display.</div>}
     </div>
   </section>;
 }

@@ -82,3 +82,8 @@ textarea:focus, input:focus { border-color:#70a78e; box-shadow:0 0 0 4px rgba(66
 @media (max-width:500px) { .account { gap:5px; } .account strong { display:none; } .account img, .account-initial { width:24px; height:24px; } }
 .ask-filters { display:flex; flex-wrap:wrap; align-items:center; gap:12px; margin:0 0 16px; }
 .workspace-overviews { display:grid; grid-template-columns:repeat(auto-fit,minmax(240px,1fr)); gap:12px; }
+.intelligence-brief { margin-top:18px; }
+.intelligence-brief > button, .intelligence-brief > .activation-list { margin-top:10px; }
+.mechanism-antibody { background:#f6e6de; color:#8b3d2e; }
+.mechanism-bridge { background:#dcefe6; color:#235b4b; }
+.mechanism-blindspot { background:#efe6f5; color:#643f79; }

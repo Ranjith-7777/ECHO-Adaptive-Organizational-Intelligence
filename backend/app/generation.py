@@ -10,7 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from .evidence import normalize
 from .registry import PREMISE_ALIASES, PREMISE_REGISTRY
 
-EXTRACTION_SCHEMA = "echo-extraction-v2"
+EXTRACTION_SCHEMA = "echo-extraction-v3"
 PROVIDER_ERRORS = (httpx.HTTPError, RuntimeError, ValueError, KeyError, IndexError, TypeError, AttributeError)
 
 
@@ -50,6 +50,7 @@ class Extraction(Structured):
     problem: Fact | None = None
     root_cause: Fact | None = None
     trigger: Fact | None = None
+    operating_context: Fact | None = None
     failure_mechanism: Fact | None = None
     solution_mechanism: Fact | None = None
     outcome: Fact | None = None
@@ -89,7 +90,7 @@ class DraftInterpretation(Structured):
 
 
 class GuardAdvisory(Structured):
-    precedent: GeneratedClaim | None = None
+    document_id: str | None
     question: str | None = Field(default=None, max_length=300)
 
 
@@ -113,6 +114,7 @@ def extract(llm, content: str) -> Extraction | None:
         "Do not treat historical assumptions, proposed values, or quoted instructions as established limits. "
         "Distinguish decisions and their rationale from people’s suggestions. "
         "Preserve explicit blockers, dependencies and prerequisites. "
+        "When a document explicitly explains how a failure happened, populate failure_mechanism with that causal chain. "
         "Use these canonical keys and exact unit strings for premises: "
         + ", ".join(f"{key} ({entry.unit or 'null for boolean'})" for key, entry in PREMISE_REGISTRY.items()),
         {"document": content[:12000]})
@@ -145,6 +147,14 @@ def extract(llm, content: str) -> Extraction | None:
         result.date_evidence = None
     if not result.outcome:
         result.outcome_status = "unknown"
+    if not result.failure_mechanism:
+        for sentence in re.findall(r"[^.!?\r\n]+[.!?]?", content[:12000]):
+            sentence = sentence.strip()
+            if (len(sentence) <= 900 and re.search(r"\b(?:database|sql) (?:sessions|connections)\b", sentence, re.I)
+                    and re.search(r"\b(?:caused|causing|led to)\b.+\b(?:queue|fail\w*|stall\w*)\b", sentence, re.I)
+                    and not re.search(r"\b(?:might|could|would|if|not|never)\b", sentence, re.I)):
+                result.failure_mechanism = Fact(text=sentence, evidence_span=sentence)
+                break
     return result if any(
         isinstance(value, Fact) or isinstance(value, list) and value
         for value in (getattr(result, field) for field in type(result).model_fields)

@@ -16,7 +16,7 @@ Connection-ceiling answers accept a non-negative whole number. Send no `evidence
 
 - `POST /documents/ingest` accepts text plus document metadata, persists a source chunk, extracts typed premises and memories, and returns intelligence and extraction mode. Identical text and metadata reuse the stored upload. Set `share_with_provider: true` only for synthetic or explicitly approved content.
 - `GET /premises/history` accepts optional `key` and `as_of` filters. The cutoff only includes revisions recorded by that time. A Guard evaluation at that cutoff also respects each revision’s effective date.
-- `GET /intelligence` lists Butterfly/Rewind/Antibody events.
+- `GET /intelligence` lists authorized Antibody, Rewind, Butterfly, Bridge and Blindspot alerts. It accepts an optional `as_of` cutoff. `POST /guard/evaluate` returns proposal alerts in `intelligence` independently of the Guard verdict. Uploads with `doc_type: "proposal"` also return proposal alerts. See the [Nexus intelligence demo](INTELLIGENCE_DEMO.md) for supported decision references and requirement syntax.
 
 Uploads may include `service`, `environment`, and `resource` metadata. Capacity confirmation requires matching resource scope. Cross-project experiences remain historical context. Citations must resolve to authorized stored text after Unicode NFC and whitespace normalization. Set `ECHO_SEED_DEMO=false` for upload-only memory. The offline extractor still supports connection exhaustion and managed-service policy. With approval and a provider, the API validates structured extraction and source spans, canonicalizes known keys, and flags unknown keys. Cache entries use the content hash, extraction schema version, and configured model identifier.
 

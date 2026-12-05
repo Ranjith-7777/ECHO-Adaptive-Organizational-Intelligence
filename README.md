@@ -28,6 +28,7 @@ To exercise the restart and historical-cutoff test, point `ECHO_TEST_DATABASE_UR
 
 For separate developer workflows, see [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
 For local Ollama or hosted generation and semantic retrieval, see [AI provider setup](docs/AI_PROVIDERS.md).
+For the unified five-mechanism walkthrough and evidence formats, see the [Nexus intelligence demo](docs/INTELLIGENCE_DEMO.md).
 
 ## Test
 

@@ -18,6 +18,10 @@ def index_document(store, document, embedder):
     action = " ".join(item["evidence_span"] for item in analysis.get("actions", []))
     mechanism = " ".join(analysis[key]["evidence_span"] for key in ("failure_mechanism", "solution_mechanism")
                          if analysis.get(key))
+    if not mechanism:
+        mechanism = " ".join(c.quote for exp in store.experiences.values()
+                             if exp.failure_mechanism or exp.solution_mechanism
+                             for c in exp.citations if c.document_id == document.id)
     model = model_id(embedder)
     existing = store.vector_inventory([document.id], model) if store.vector_inventory else set()
     sources = {"problem": problem or document.content, "action": action or document.content}
@@ -46,7 +50,8 @@ def tokens(text):
     }
 
 
-def rank_documents(store, document_ids, question, embedder):
+def rank_documents(store, document_ids, question, embedder, *,
+                   representations=("problem", "action", "mechanism"), semantic_only=False):
     documents = [store.documents[key] for key in dict.fromkeys(document_ids)]
     if not documents:
         return [], "local_hash"
@@ -57,7 +62,7 @@ def rank_documents(store, document_ids, question, embedder):
             texts[key] += " " + " ".join(filter(None, (experience.service, experience.problem,
                                                        experience.root_cause, experience.failed_action)))
     lexical = sorted(texts, key=lambda key: (-len(terms & tokens(texts[key])), key))
-    rankings = [[key for key in lexical if len(terms & tokens(texts[key])) >= 2]]
+    rankings = [[] if semantic_only else [key for key in lexical if len(terms & tokens(texts[key])) >= 2]]
     mode = "local_hash"
     if isinstance(embedder, OpenAICompatibleProvider):
         published = [doc.id for doc in documents if doc.share_with_provider]
@@ -67,9 +72,12 @@ def rank_documents(store, document_ids, question, embedder):
             published = sorted({key for key, _ in inventory})
         try:
             query = list(embedder.embed_query(question)) if published else []
-            for kind in ("problem", "action", "mechanism"):
+            for kind in representations:
                 if store.vector_search and published:
                     hits = store.vector_search(query, model, published, kind)
+                    hits.extend((key, 1 - cosine(query, store.vectors[(key, kind, model)]))
+                                for key in published if (key, kind, model) in store.vectors)
+                    hits.sort(key=lambda item: (item[1], item[0]))
                 else:
                     hits = sorted(((key, 1 - cosine(query, store.vectors[(key, kind, model)]))
                                    for key in published if (key, kind, model) in store.vectors),

@@ -21,6 +21,7 @@ from .models import (
     PremiseAnswer,
     PremiseRevision,
     ReplayMetrics,
+    now_utc,
 )
 from .replay import run_replay
 from .providers import OpenAICompatibleProvider, build_providers
@@ -29,6 +30,7 @@ from .registry import PREMISE_ALIASES, PREMISE_REGISTRY
 from .seed import seed
 from .services import ask, ingest
 from .routing import route_revision_impacts
+from .proactive import proposal_brief
 from .retrieval import model_id
 from .store import store
 
@@ -65,9 +67,8 @@ def records(actor: Identity, *, write: bool = False, cutoff=None):
                 getattr(memory, name).extend(getattr(view, name)[count:])
             for name in ("documents", "experiences", "evaluations", "alternatives"):
                 getattr(memory, name).update(getattr(view, name))
-            if actor.organization_id != LEGACY:
-                for key in view.documents.keys() - existing_documents:
-                    route_revision_impacts(memory, view.documents[key])
+            for key in view.documents.keys() - existing_documents:
+                route_revision_impacts(memory, view.documents[key], actor)
 
 
 app = FastAPI(title="ECHO API", version="0.1.0", description="Premise-aware organizational memory", lifespan=lifespan)
@@ -172,6 +173,10 @@ def evaluate(request: EvaluateRequest, actor: Identity = Depends(identity)) -> E
         evaluation.organization_id = actor.organization_id
         evaluation.department_id = actor.department_id
         evaluation.owner_user_id = actor.name if actor.organization_id != LEGACY else None
+        alert_count = len(memory.intelligence)
+        evaluation.intelligence = proposal_brief(memory, actor, request, providers, evaluation)
+        if request.as_of:
+            del memory.intelligence[alert_count:]
         return evaluation
 
 
@@ -219,7 +224,10 @@ def answer_evaluation(evaluation_id: str, answer: PremiseAnswer, actor: Identity
             ):
                 raise HTTPException(422, "Evidence must support this value, scope and cutoff")
             answer = answer.model_copy(update={"evidence": verified})
-        return ReasoningEngine(memory, providers).answer(evaluation, answer)
+        updated = ReasoningEngine(memory, providers).answer(evaluation, answer)
+        proposal_memory = authorized_view(memory, actor, updated.request.as_of) if updated.request.as_of else memory
+        updated.intelligence = proposal_brief(proposal_memory, actor, updated.request, providers, updated)
+        return updated
 
 
 @app.post("/api/documents/ingest", response_model=IngestResponse)
@@ -233,7 +241,18 @@ def ingest_document(request: IngestRequest, actor: Identity = Depends(identity))
     if actor.profile:
         request = request.model_copy(update={"team": actor.profile["department_name"], "access_roles": ["member"]})
     with records(actor, write=True) as memory:
-        return ingest(memory, ReasoningEngine(memory), request, providers, actor)
+        existing = set(memory.documents)
+        response = ingest(memory, request, providers, actor)
+        doc = response.document
+        if doc.id not in existing and doc.doc_type == "proposal" and doc.doc_date <= now_utc():
+            proposal = EvaluateRequest(project=doc.project, service=doc.service or "", resource=doc.resource,
+                                       environment=doc.environment or "production", text=doc.content)
+            response.intelligence = proposal_brief(memory, actor, proposal, providers, source=doc)
+    with records(actor) as memory:
+        related = [item for item in reversed(memory.intelligence)
+                   if item.trigger_document_id == doc.id or any(c.document_id == doc.id for c in item.citations)]
+    response.intelligence = list({item.id: item for item in [*response.intelligence, *related]}.values())[:8]
+    return response
 
 
 @app.get("/api/documents")
@@ -241,7 +260,7 @@ def document_list(view: str = Query("personal", pattern="^(personal|department|o
                   actor: Identity = Depends(identity)):
     with records(actor) as memory:
         return [doc.model_dump(exclude={"content", "analysis", "source_metadata", "content_hash", "access_roles",
-                                         "extraction_version"})
+                                         "extraction_version", "documented_requirements"})
                 for doc in sorted(memory.documents.values(), key=lambda item: item.uploaded_at, reverse=True)
                 if (view == "personal" and (doc.owner_user_id == actor.name or actor.organization_id == LEGACY)
                     or view == "department" and doc.department_id == actor.department_id and doc.visibility != "PRIVATE"
@@ -264,8 +283,9 @@ def premise_history(key: str | None = Query(default=None), as_of: AwareDatetime 
 
 @app.get("/api/intelligence", response_model=list[IntelligenceItem])
 def intelligence(view: str = Query("all", pattern="^(all|personal|department)$"),
+                 as_of: AwareDatetime | None = None,
                  actor: Identity = Depends(identity)) -> list[IntelligenceItem]:
-    with records(actor) as memory:
+    with records(actor, cutoff=as_of) as memory:
         return [item for item in reversed(memory.intelligence)
                 if view == "all" or actor.organization_id == LEGACY
                 or view == "personal" and item.owner_user_id == actor.name
