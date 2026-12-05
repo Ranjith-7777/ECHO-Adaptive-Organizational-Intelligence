@@ -1,0 +1,12 @@
+services:
+  api:
+    environment:
+      ECHO_ENV: development
+      ECHO_GOOGLE_CLIENT_ID: ""
+      ECHO_DEMO_ENABLED: "false"
+      ECHO_DEPARTMENT_DEMO_ENABLED: "true"
+      ECHO_SEED_DEMO: "false"
+      ECHO_LLM_PROVIDER: disabled
+      ECHO_EMBEDDING_PROVIDER: local
+      ECHO_SESSION_COOKIE_SECURE: "false"
+      ECHO_SESSION_COOKIE_CROSS_SITE: "false"

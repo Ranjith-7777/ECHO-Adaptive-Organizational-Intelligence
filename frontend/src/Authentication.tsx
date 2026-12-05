@@ -91,7 +91,7 @@ export default function Authentication() {
   }, [restore]);
 
   async function logout() {
-    if (profile?.mode === "google") await api.logout();
+    if (profile && profile.mode !== "demo") await api.logout();
     googleAccounts()?.disableAutoSelect();
     setError("");
     setProfile(null);
@@ -100,7 +100,7 @@ export default function Authentication() {
   return <main className="signin-shell">
     <section className="signin-card" aria-labelledby="signin-title">
       <span className="brand-mark">E</span>
-      <p className="signin-organization">{config?.demo_enabled ? "ECHO Development Demo" : "Nexus Technologies"}</p>
+      <p className="signin-organization">{config?.demo_enabled || config?.department_demo ? "Nexus Technologies · Synthetic Demo" : "Nexus Technologies"}</p>
       <h1 id="signin-title">Sign in to ECHO</h1>
       <p>Access your department’s decisions and shared organizational memory.</p>
       {pending && <p role="status">Checking your session…</p>}
@@ -112,7 +112,14 @@ export default function Authentication() {
         </button>
         <p className="signin-note">Development demo uses an isolated identity without Google authentication.</p>
       </>}
-      {!pending && !config?.google_client_id && !config?.demo_enabled && <p className="signin-note">Ask your ECHO administrator to configure Google Sign-In.</p>}
+      {!pending && config?.department_demo && <div className="demo-identities">
+        <p>Choose a local development identity. These accounts use synthetic data.</p>
+        {Object.entries({ engineering: "Engineering", finance: "Finance", security: "Security & Compliance", product: "Product & Operations" })
+          .filter(([department]) => config.department_demo?.includes(department)).map(([department, label]) =>
+            <button className="secondary" key={department} onClick={() => api.demoLogin(department).then(setProfile)
+              .catch((err: Error) => setError(err.message))}>{label}</button>)}
+      </div>}
+      {!pending && !config?.google_client_id && !config?.demo_enabled && !config?.department_demo && <p className="signin-note">Ask your ECHO administrator to configure Google Sign-In.</p>}
       {!pending && !config && <button className="secondary" onClick={() => {
         setError(""); setPending(true); setRestore((value) => value + 1);
       }}>Retry connection</button>}

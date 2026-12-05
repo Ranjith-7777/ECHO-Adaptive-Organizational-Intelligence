@@ -27,6 +27,7 @@ class Settings(BaseSettings):
     demo_member_token: str = ""
     demo_reviewer_token: str = ""
     demo_enabled: bool = False
+    department_demo_enabled: bool = False
     google_client_id: str = ""
     membership_assignments: dict[str, dict[str, str]] = Field(default_factory=dict)
     session_ttl_seconds: int = Field(default=28800, ge=60, le=86400)
@@ -41,6 +42,10 @@ class Settings(BaseSettings):
     @property
     def demo_active(self) -> bool:
         return self.demo_enabled and self.env == "development" and not self.google_client_id
+
+    @property
+    def department_demo_active(self) -> bool:
+        return self.department_demo_enabled and self.env == "development" and not self.google_client_id
 
     @property
     def secure_cookies(self) -> bool:

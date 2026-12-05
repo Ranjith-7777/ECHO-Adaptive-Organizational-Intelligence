@@ -48,7 +48,7 @@ export interface Profile {
   department_name: string;
   department_id?: string;
   role?: string;
-  mode: "google" | "demo";
+  mode: "google" | "demo" | "department_demo";
 }
 
 export interface Department {
@@ -65,6 +65,9 @@ export interface MemoryDocument {
   visibility: Visibility;
   owner_user_id: string | null;
   source_type: string;
+  doc_type: string;
+  service?: string | null;
+  environment?: string | null;
 }
 
 export interface PremiseRevision {
@@ -75,6 +78,8 @@ export interface PremiseRevision {
   unit: string | null;
   scope: { service: string | null; environment: string | null };
   evidence: Citation | null;
+  valid_from?: string;
+  known_at?: string;
 }
 
 export interface IngestResponse {
@@ -137,6 +142,7 @@ export interface IntelligenceItem {
   dependency_paths?: string[][];
   created_at?: string;
   retrieval?: string | null;
+  trigger_excerpt?: string | null;
 }
 
 export interface ReplayMetrics {
@@ -147,8 +153,23 @@ export interface ReplayMetrics {
   false_negatives: number;
   precision: number | null;
   recall: number | null;
+  f1?: number | null;
+  verdict_accuracy?: number | null;
+  median_latency_ms?: number | null;
+  per_mechanism?: Record<string, { precision: number | null; recall: number | null; f1: number | null;
+    true_positives: number; false_positives: number; false_negatives: number }>;
   false_alarm_rate: number | null;
   evaluated_at: string;
-  cases: { id: string; expected_warning: boolean; verdict: Verdict; correct: boolean }[];
+  cases: { id: string; expected_warning: boolean; verdict: Verdict | null; correct: boolean;
+    mechanisms?: string[]; expected_mechanisms?: string[]; latency_ms?: number }[];
+}
+
+export interface MemoryRelationships {
+  experiences: { id: string; project: string; problem?: string; failure_mechanism?: string;
+    solution_mechanism?: string; citations: Citation[] }[];
+  premises: PremiseRevision[];
+  alternatives: { id: string; title: string; project: string; citation: Citation }[];
+  edges: { source: string; source_label: string; target: string; target_label: string; citation: Citation }[];
+  butterfly_paths: string[][];
 }
 

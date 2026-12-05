@@ -128,6 +128,10 @@ function IntelligenceCard({ item }: { item: IntelligenceItem }) {
     {item.target_department && <p><strong>For</strong> {item.target_department}</p>}
     {[...(item.premise_changes ?? []), ...(item.applicability ?? [])].map((line) => <p key={line}>{line}</p>)}
     {item.recommendation && <p><strong>Next step</strong> {item.recommendation}</p>}
+    {item.trigger_excerpt && <details>
+      <summary>Current triggering evidence</summary>
+      <blockquote>{item.trigger_excerpt}</blockquote>
+    </details>}
     {!!item.dependency_paths?.length && <details>
       <summary>Dependency paths</summary>
       <ul>{item.dependency_paths.map((path) => <li key={path.join(" → ")}>{path.join(" → ")}</li>)}</ul>
@@ -136,7 +140,7 @@ function IntelligenceCard({ item }: { item: IntelligenceItem }) {
   </article>;
 }
 
-function Workspace({ uploads }: { uploads: IngestResponse[] }) {
+function Workspace({ uploads, developmentDemo }: { uploads: IngestResponse[]; developmentDemo?: boolean }) {
   const [draft, setDraft] = useState<EvaluateRequest>({
     project: "Atlas", service: "checkout-api", environment: "production", text: initialDraft,
   });
@@ -148,6 +152,8 @@ function Workspace({ uploads }: { uploads: IngestResponse[] }) {
   const [briefOpen, setBriefOpen] = useState(false);
   const [brief, setBrief] = useState<IntelligenceItem[]>([]);
   const [briefStatus, setBriefStatus] = useState("");
+  const [category, setCategory] = useState("All");
+  const [loadingDraft, setLoadingDraft] = useState(false);
   const draftVersion = useRef(0);
 
   async function refreshBrief() {
@@ -157,6 +163,26 @@ function Workspace({ uploads }: { uploads: IngestResponse[] }) {
       setBriefStatus("");
     } catch (err) {
       setBriefStatus(errorMessage(err, "Could not load the intelligence brief."));
+    }
+  }
+
+  async function loadDemoProposal() {
+    setLoadingDraft(true);
+    setError("");
+    try {
+      const docs = await api.documents("organization");
+      const latest = docs.find((doc) => doc.doc_type === "proposal");
+      if (!latest) throw new Error("No shared demo proposal is available. Run the dataset ingestion command.");
+      const doc = await api.document(latest.id);
+      draftVersion.current += 1;
+      setEvaluation(null);
+      setVerification(null);
+      setDraft({ project: doc.project, service: doc.service ?? "partner-orders",
+        environment: doc.environment ?? "production", text: doc.content });
+    } catch (err) {
+      setError(errorMessage(err, "Could not load the shared proposal."));
+    } finally {
+      setLoadingDraft(false);
     }
   }
 
@@ -220,6 +246,8 @@ function Workspace({ uploads }: { uploads: IngestResponse[] }) {
       <div className="eyebrow">ARCHITECTURE PROPOSAL</div>
       <h1>Decision workspace</h1>
       <p className="lede">Write the plan. ECHO quietly checks it against your organization’s evidenced memory.</p>
+      {developmentDemo && <button className="secondary load-draft" type="button" disabled={loadingDraft || pending !== null}
+        onClick={() => void loadDemoProposal()}>{loadingDraft ? "Loading proposal…" : "Load shared demo proposal"}</button>}
       <div className="field-grid">
         <label>Project<input value={draft.project} onChange={(e) => edit("project", e.target.value)} /></label>
         <label>Service<input value={draft.service} onChange={(e) => edit("service", e.target.value)} /></label>
@@ -273,8 +301,12 @@ function Workspace({ uploads }: { uploads: IngestResponse[] }) {
         {briefOpen && <>
           <button className="secondary" type="button" onClick={() => void refreshBrief()}>Refresh brief</button>
           {briefStatus && <p role="status">{briefStatus}</p>}
-          {!briefStatus && !brief.length && <p>No alerts to review.</p>}
-          <div className="activation-list">{brief.slice(0, 20).map((item) => <IntelligenceCard key={item.id} item={item} />)}</div>
+          <label className="inline-filter">Category <select value={category} onChange={(event) => setCategory(event.target.value)}>
+            {["All", "ANTIBODY", "REWIND", "BUTTERFLY", "BRIDGE", "BLINDSPOT"].map((kind) => <option key={kind}>{kind}</option>)}
+          </select></label>
+          {!briefStatus && !brief.some((item) => category === "All" || item.mechanism === category) && <p>No alerts in this category.</p>}
+          <div className="activation-list">{brief.filter((item) => category === "All" || item.mechanism === category)
+            .slice(0, 20).map((item) => <IntelligenceCard key={item.id} item={item} />)}</div>
         </>}
       </details>
     </aside>
@@ -356,7 +388,7 @@ function Memory({ active, uploads, onIngest, profile }: {
     event.preventDefault();
     if (busy) return;
     const { title, project, team } = {
-      title: fields.title.trim(), project: fields.project.trim(), team: profile?.mode === "google" ? profile.department_name : fields.team.trim(),
+      title: fields.title.trim(), project: fields.project.trim(), team: profile && profile.mode !== "demo" ? profile.department_name : fields.team.trim(),
     };
     const date = new Date(`${fields.date}T00:00:00Z`);
     if (!title || !project || !team || !Number.isFinite(date.getTime())) {
@@ -392,7 +424,7 @@ function Memory({ active, uploads, onIngest, profile }: {
         ...(fields.environment.trim() && { environment: fields.environment.trim() }),
         ...(fields.resource.trim() && { resource: fields.resource.trim() }),
         ...(shareWithProvider && { share_with_provider: true }),
-        ...(profile?.mode === "google" && { visibility }),
+        ...(profile && profile.mode !== "demo" && { visibility }),
       }));
     } catch (err) {
       setError(errorMessage(err, "Could not ingest the postmortem."));
@@ -416,7 +448,7 @@ function Memory({ active, uploads, onIngest, profile }: {
             <option value="text">Other update</option>
           </select></label>
           <label>Project<input value={fields.project} onChange={(e) => edit("project", e.target.value)} /></label>
-          {profile?.mode === "google" ? <label>Visibility<select value={visibility} onChange={(e) => setVisibility(e.target.value as Visibility)}>
+          {profile && profile.mode !== "demo" ? <label>Visibility<select value={visibility} onChange={(e) => setVisibility(e.target.value as Visibility)}>
             <option value="PRIVATE">Private · only you</option><option value="DEPARTMENT">Department · {profile.department_name}</option>
             <option value="ORGANIZATION">Organization · {profile.organization_name}</option>
           </select></label> : <label>Team<input value={fields.team} onChange={(e) => edit("team", e.target.value)} /></label>}
@@ -473,17 +505,36 @@ function Replay() {
     catch (err) { setError(errorMessage(err, "Could not run the replay.")); }
     finally { setBusy(false); }
   }
-  const percentages = useMemo(() => metrics ? [{ label: "Precision", value: metrics.precision }, { label: "Recall", value: metrics.recall }, { label: "False-alarm rate", value: metrics.false_alarm_rate }] : [], [metrics]);
+  const percentages = useMemo(() => metrics ? [{ label: "Precision", value: metrics.precision }, { label: "Recall", value: metrics.recall },
+    { label: "F1", value: metrics.f1 }, { label: "Verdict accuracy", value: metrics.verdict_accuracy }] : [], [metrics]);
+  const percent = (value?: number | null) => value == null ? "—" : `${(value * 100).toFixed(1)}%`;
   return <section className="page-card">
-    <div className="replay-head"><div><div className="eyebrow">TEMPORAL BACKTEST</div><h1>Replay only what ECHO knew then.</h1><p>Metrics are computed from predictions over labeled fixtures, in known-at order. They are not production claims.</p></div><button className="primary" onClick={run} disabled={busy}>{busy ? "Replaying…" : "Run replay"}</button></div>
+    <div className="replay-head"><div><div className="eyebrow">SYNTHETIC BENCHMARK</div><h1>Replay and evaluation</h1><p>Measure Guard and the five mechanisms on versioned, labeled scenarios in isolated memory.</p></div><button className="primary" onClick={run} disabled={busy}>{busy ? "Replaying…" : "Run replay"}</button></div>
     {error && <p className="error" role="alert">{error}</p>}
-    {metrics ? <><div className="metric-grid">{percentages.map((metric) => <div className="metric" key={metric.label}><span>{metric.label}</span><strong>{metric.value == null ? "—" : `${Math.round(metric.value * 100)}%`}</strong></div>)}</div><div className="case-table"><div className="table-row table-head"><span>Case</span><span>Expected warning</span><span>Verdict</span><span>Result</span></div>{metrics.cases.map((item) => <div className="table-row" key={item.id}><strong>{item.id.replaceAll("_", " ")}</strong><span>{item.expected_warning ? "Yes" : "No"}</span><StatusPill verdict={item.verdict} /><span className={item.correct ? "correct" : "incorrect"}>{item.correct ? "Correct" : "Miss"}</span></div>)}</div></> : <div className="replay-empty"><div className="timeline-line" /><p>Run the replay to calculate a real confusion matrix from the current engine.</p></div>}
+    {metrics ? <>
+      <div className="metric-grid">{percentages.map((metric) => <div className="metric" key={metric.label}><span>{metric.label}</span><strong>{percent(metric.value)}</strong></div>)}</div>
+      <p>{metrics.total} cases · {metrics.false_positives} false positives · {metrics.false_negatives} false negatives
+        {metrics.median_latency_ms != null && ` · ${metrics.median_latency_ms.toFixed(2)} ms median engine latency`}</p>
+      {metrics.per_mechanism && <details className="metric-detail"><summary>Per-mechanism performance</summary>
+        <ul>{Object.entries(metrics.per_mechanism).map(([kind, row]) => <li key={kind}>
+          <strong>{kind}</strong> · {row.true_positives} matched · {row.false_positives} FP · {row.false_negatives} FN
+          · Precision {percent(row.precision)} · Recall {percent(row.recall)} · F1 {percent(row.f1)}
+        </li>)}</ul>
+      </details>}
+      <div className="case-table"><div className="table-row table-head"><span>Case</span><span>Expected alert or warning</span><span>Output</span><span>Result</span></div>
+        {metrics.cases.map((item) => <div className="table-row" key={item.id}>
+          <strong>{item.id.replaceAll("_", " ")}</strong><span>{item.expected_mechanisms?.join(", ") || (item.expected_warning ? "Yes" : "No")}</span>
+          <span>{item.verdict && <StatusPill verdict={item.verdict} />}{item.mechanisms?.length ? ` ${item.mechanisms.join(", ")}` : ""}</span>
+          <span className={item.correct ? "correct" : "incorrect"}>{item.correct ? "Matched" : "Mismatch"}</span>
+        </div>)}</div>
+    </> : <div className="replay-empty"><p role="status">{busy ? "Executing the isolated scenarios…" : "Run Replay to see actual outcomes and the cases behind each metric."}</p></div>}
   </section>;
 }
 
 function MemoryLibrary({ profile, revision }: { profile: Profile; revision: number }) {
   const [view, setView] = useState<"personal" | "department" | "organization">("personal");
   const [documents, setDocuments] = useState<MemoryDocument[]>([]);
+  const [department, setDepartment] = useState("");
   const [opened, setOpened] = useState<Awaited<ReturnType<typeof api.document>> | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(true);
@@ -510,21 +561,74 @@ function MemoryLibrary({ profile, revision }: { profile: Profile; revision: numb
   return <section className="activation">
     <h2>Memory library</h2>
     <label className="memory-view">Show <select value={view} onChange={(e) => {
-      setOpened(null); setDocuments([]); setView(e.target.value as typeof view);
+      setOpened(null); setDocuments([]); setDepartment(""); setView(e.target.value as typeof view);
     }}>
       <option value="personal">Personal documents</option>
       <option value="department">Department memory</option>
       <option value="organization">Shared organization memory</option>
     </select></label>
+    {!!documents.length && <label className="inline-filter">Department <select value={department} onChange={(e) => setDepartment(e.target.value)}>
+      <option value="">All departments</option>
+      {[...new Set(documents.map((doc) => doc.team))].sort().map((name) => <option key={name}>{name}</option>)}
+    </select></label>}
     {busy && <p role="status">Loading documents…</p>}
     {error && <p className="error" role="alert">{error}</p>}
     {!busy && !error && !documents.length && <p>No accessible documents in this view.</p>}
-    {!busy && documents.length > 0 && <ul className="memory-list">{documents.map((doc) => <li key={doc.id}>
+    {!busy && documents.length > 0 && <ul className="memory-list">{documents.filter((doc) => !department || doc.team === department).map((doc) => <li key={doc.id}>
       <button className="secondary" onClick={() => open(doc.id)}>{doc.title}</button>
-      <small>{doc.team} · {doc.visibility.toLowerCase()}{doc.owner_user_id === profile.id ? " · Owned by you" : ""}</small>
+      <small>{doc.team} · {doc.doc_type} · {doc.visibility.toLowerCase()}{doc.owner_user_id === profile.id ? " · Owned by you" : ""}</small>
     </li>)}</ul>}
     {opened && <article><h3>{opened.title}</h3><pre className="source-text">{opened.content}</pre></article>}
+    <RelationshipExplorer revision={revision} />
   </section>;
+}
+
+function RelationshipExplorer({ revision }: { revision: number }) {
+  const [open, setOpen] = useState(false);
+  const [data, setData] = useState<Awaited<ReturnType<typeof api.relationships>> | null>(null);
+  const [path, setPath] = useState("");
+  const [issue, setIssue] = useState("");
+  useEffect(() => {
+    if (!open) return;
+    let current = true;
+    setData(null);
+    setIssue("");
+    api.relationships().then((result) => { if (current) setData(result); })
+      .catch((err) => { if (current) setIssue(errorMessage(err, "Could not load knowledge relationships.")); });
+    return () => { current = false; };
+  }, [open, revision]);
+  const activePath = path && data ? data.butterfly_paths[Number(path)] : null;
+  function onPath(source: string, target: string) {
+    return activePath?.some((node, index) => node === source && activePath[index + 1] === target);
+  }
+  return <details className="relationship-explorer" onToggle={(event) => setOpen(event.currentTarget.open)}>
+    <summary>Explore knowledge relationships</summary>
+    {issue && <p role="alert" className="error">{issue}</p>}
+    {open && !data && !issue && <p role="status">Loading authorized relationships…</p>}
+    {data && <>
+      <h3>Dependency graph</h3>
+      {!!data.butterfly_paths.length && <label className="inline-filter">Highlight Butterfly path <select value={path} onChange={(event) => setPath(event.target.value)}>
+        <option value="">Show all paths</option>
+        {data.butterfly_paths.map((nodes, index) => <option key={index} value={index}>{nodes.join(" → ")}</option>)}
+      </select></label>}
+      {!data.edges.length && <p>No documented decision edges are visible to this account.</p>}
+      <ul className="dependency-graph">{data.edges.map((edge) => <li key={`${edge.source}:${edge.target}:${edge.citation.locator}`}
+        className={onPath(edge.source_label, edge.target_label) ? "path-highlight" : ""}>
+        <div><span>{edge.source_label}</span><span aria-label="affects"> → </span><span>{edge.target_label}</span></div>
+        <Evidence citations={[edge.citation]} />
+      </li>)}</ul>
+      <details><summary>Historical experiences ({data.experiences.length})</summary>{data.experiences.map((exp) => <article key={exp.id}>
+        <h3>{exp.project}</h3><p>{exp.failure_mechanism ?? exp.solution_mechanism ?? exp.problem}</p><Evidence citations={exp.citations} />
+      </article>)}</details>
+      <details><summary>Premise revisions ({data.premises.length})</summary>{data.premises.map((item) => <article key={item.id}>
+        <h3>{item.key}</h3><p>{String(item.value)} {item.unit} {item.valid_from && `· Effective ${item.valid_from.slice(0, 10)}`}</p>
+        {item.evidence && <Evidence citations={[item.evidence]} />}
+      </article>)}</details>
+      <details><summary>Rejected alternatives ({data.alternatives.length})</summary>{data.alternatives.map((item) => <article key={item.id}>
+        <h3>{item.title}</h3><p>{item.project}</p><Evidence citations={[item.citation]} />
+      </article>)}</details>
+    </>}
+  </details>;
 }
 
 function AIStatus() {
@@ -590,14 +694,14 @@ export default function App({ profile, onLogout }: { profile?: Profile; onLogout
   const [logoutError, setLogoutError] = useState("");
   const tabs: Tab[] = ["Workspace", "Ask ECHO", "Memory", "Replay"];
   return <div className="app-shell">
-    <header><a className="brand" href="#"><span className="brand-mark">E</span><span><strong>ECHO</strong><small>{profile?.organization_name ?? "ADAPTIVE ORGANIZATIONAL INTELLIGENCE"}</small></span></a><nav aria-label="Primary navigation">{tabs.map((item) => <button key={item} className={tab === item ? "active" : ""} onClick={() => setTab(item)}>{item}</button>)}</nav>{profile && <div className="account">
+    <header><a className="brand" href="#"><span className="brand-mark">E</span><span><strong>ECHO</strong><small>{profile?.organization_name ?? "ADAPTIVE ORGANIZATIONAL INTELLIGENCE"}</small></span></a><nav aria-label="Primary navigation">{tabs.map((item) => <button key={item} className={tab === item ? "active" : ""} aria-current={tab === item ? "page" : undefined} onClick={() => setTab(item)}>{item}</button>)}</nav>{profile && <div className="account">
       {profile.avatar_url ? <img src={profile.avatar_url} alt="" referrerPolicy="no-referrer" /> : <span className="account-initial">{profile.display_name[0]}</span>}
       <span><strong>{profile.display_name}</strong><small>{profile.department_name}</small></span>
       <button className="secondary" onClick={() => onLogout?.().catch((err) => setLogoutError(errorMessage(err, "Could not sign out.")))}>Sign out</button>
     </div>}</header>
     <main>
       {logoutError && <p className="error" role="alert">{logoutError}</p>}
-      <div hidden={tab !== "Workspace"}>{profile && <div className="workspace-overviews"><OrganizationOverview /><AIStatus /></div>}<Workspace uploads={uploads} /></div>
+      <div hidden={tab !== "Workspace"}>{profile && <div className="workspace-overviews"><OrganizationOverview /><AIStatus /></div>}<Workspace uploads={uploads} developmentDemo={profile?.mode === "department_demo"} /></div>
       {tab === "Ask ECHO" && <Ask />}
       <div hidden={tab !== "Memory"}><Memory active={tab === "Memory"} uploads={uploads} profile={profile} onIngest={(result) => setUploads((previous) => [result, ...previous])} /></div>
       {tab === "Replay" && <Replay />}

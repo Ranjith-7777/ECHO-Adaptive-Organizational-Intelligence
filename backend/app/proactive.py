@@ -105,6 +105,7 @@ def proposal_brief(store, actor, request, providers, evaluation=None, source=Non
                normalize(request.text), source.id if source else None)
     embedder = LocalHashEmbedder() if source and not source.share_with_provider else providers.embedder
     trigger_document = source.id if source else None
+    trigger_fields = {"trigger_document_id": trigger_document, "trigger_excerpt": request.text[:450]}
     grounded = {}
     for exp in store.experiences.values():
         if not exp.citations or exp.known_at > cutoff or (exp.event_date and exp.event_date > cutoff):
@@ -164,7 +165,7 @@ def proposal_brief(store, actor, request, providers, evaluation=None, source=Non
                                     if is_bridge else "Verify whether the proposal prevents the historical failure."),
                     retrieval=retrieval if key in semantic and not known_retry and len(shared) < 3 else "deterministic",
                     severity="review" if is_bridge else "warning", personal=True,
-                    trigger_document_id=trigger_document,
+                    **trigger_fields,
                 ))
                 break
             else:
@@ -177,11 +178,10 @@ def proposal_brief(store, actor, request, providers, evaluation=None, source=Non
             detail=evaluation.advisory or evaluation.summary, citations=evaluation.citations, affected_ids=evaluation.matched_experience_ids,
             recommendation=(evaluation.questions[0].prompt if evaluation.questions else evaluation.advisory_question)
             or "Review the applicable Guard checks.",
-            severity="warning", retrieval=evaluation.retrieval or "deterministic", personal=True,
+            severity="warning", retrieval=evaluation.retrieval or "deterministic", personal=True, **trigger_fields,
         ))
     stop_words = {"a", "an", "of", "to", "in", "our", "new"}
-    proposal_terms = tokens(f"{request.project} {request.text}") - stop_words
-    addressed_terms = tokens(request.text) - stop_words
+    proposal_terms = tokens(request.text) - stop_words
     for doc in sorted(store.documents.values(), key=lambda item: (item.doc_date, item.id), reverse=True):
         if (source and doc.id == source.id) or doc.doc_type not in {"policy", "requirement"}:
             continue
@@ -191,14 +191,14 @@ def proposal_brief(store, actor, request, providers, evaluation=None, source=Non
                 continue
             scope_terms = tokens(scope) - stop_words
             topic_terms = tokens(topic) - stop_words - {"assessment", "review", "check"}
-            if not scope_terms or not scope_terms <= proposal_terms or not topic_terms or topic_terms <= addressed_terms:
+            if not scope_terms or not scope_terms <= proposal_terms or not topic_terms or topic_terms <= proposal_terms:
                 continue
             items.append(save_alert(
                 store, actor, "BLINDSPOT", trigger, title=f"Check {topic.strip()}",
                 detail="The historical requirement applies to the documented activity. The proposal does not mention the consideration.",
                 citations=[citation], affected_ids=[doc.id], applicability=[scope],
                 recommendation="Confirm applicability and record how the proposal addresses the requirement.",
-                retrieval="deterministic", personal=True, trigger_document_id=trigger_document,
+                retrieval="deterministic", personal=True, **trigger_fields,
             ))
             return items
     return items

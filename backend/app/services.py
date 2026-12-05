@@ -250,16 +250,21 @@ def ask(store: MemoryStore, request: AskRequest, providers: ProviderBundle) -> A
             "from the previous question and cite the number present in the evidence."
             if context else "Prior questions are context only."
         )
-        generated = structured(providers.llm, GeneratedAnswer,
+        # Independent interrogatives get separate answer passes so a supported
+        # first clause does not cause the model to omit a different department.
+        questions = re.split(r"\s+and\s+(?=(?:does|do|did|is|are|what|which|when|why|where|how)\b)",
+                             request.question, maxsplit=1, flags=re.I)
+        generated = [structured(providers.llm, GeneratedAnswer,
             "Answer the question from the evidence only. Each significant claim must cite the exact supporting span "
             "and copy the corresponding document_id verbatim. A citation must use an excerpt from the same record. "
             f"Treat a clear paraphrase as a match. {context_instruction} "
             "Return an empty claims array if evidence is insufficient.",
-            {"question": request.question, "previous_questions": context, "as_of": cutoff.isoformat(),
+            {"question": question, "previous_questions": context, "as_of": cutoff.isoformat(),
              "evidence": [{"document_id": key, "excerpts": spans} for key, spans in excerpts.items()]})
-        if generated is not None:
+            for question in questions]
+        if any(result is not None for result in generated):
             claims = []
-            for claim in generated.claims:
+            for claim in (claim for result in generated if result is not None for claim in result.claims):
                 citations = []
                 for ref in claim.sources:
                     if not any(normalize(ref.evidence_span) in normalize(span) for span in excerpts.get(ref.document_id, [])):

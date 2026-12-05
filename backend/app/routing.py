@@ -63,6 +63,7 @@ def reconsider(view, store, actor, changed, cutoff):
             affected_ids=[alternative.id], premise_changes=changed_values,
             dependency_paths=[[r.key, source.title] for r in latest], target_department=recipient,
             recommendation="Check which original assumptions still hold.",
+            trigger_document_id=changed.id, trigger_excerpt=changed.content[:450],
         )
         policy_resolved = policy and type(policy[0].value) is bool and policy[0].value != alternative.blocker_value
         budget_resolved = alternative.estimated_cost is None or (budget and alternative.estimated_cost <= budget[0].value)
@@ -74,10 +75,11 @@ def reconsider(view, store, actor, changed, cutoff):
                 applicability=["Remaining implementation, capacity, and approval prerequisites are unverified."],
                 recommendation="Reopen the decision and verify feasibility with the original stakeholders.",
                 target_department=recipient,
+                trigger_document_id=changed.id, trigger_excerpt=changed.content[:450],
             )
 
 
-def dependency_briefs(view, store, actor, changed, cutoff):
+def dependency_graph(view):
     nodes = {doc.id: doc for doc in view.documents.values()
              if doc.doc_type in {"decision", "proposal", "dependency", "postmortem", "experience"}}
     references = {}
@@ -101,6 +103,11 @@ def dependency_briefs(view, store, actor, changed, cutoff):
     for edge in view.dependencies:
         if edge.target_kind != "alternative" and edge.target_id in nodes:
             outgoing.setdefault(edge.source_key, []).append((edge.target_id, edge.citation))
+    return nodes, outgoing
+
+
+def dependency_briefs(view, store, actor, changed, cutoff):
+    nodes, outgoing = dependency_graph(view)
     for rev in view.premises:
         if rev.evidence.document_id != changed.id:
             continue
@@ -129,6 +136,7 @@ def dependency_briefs(view, store, actor, changed, cutoff):
                     applicability=["Direct premise revision" if direct else "Potential downstream impact"],
                     recommendation="Verify whether the decision still holds under the current conditions.",
                     target_department=doc.team,
+                    trigger_document_id=changed.id, trigger_excerpt=rev.evidence.quote,
                 )
             if len(path) < 5:
                 frontier.extend((next_id, path, [*evidence, edge], change)

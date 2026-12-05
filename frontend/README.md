@@ -99,7 +99,7 @@ docker build --build-arg VITE_API_URL=http://127.0.0.1:8000 -t echo-web-local ./
 
 ## Remaining gaps
 
-- Replay fixtures are only four synthetic cases and currently include one false positive; expand and version the corpus before drawing quality conclusions.
-- The prototype has no evaluation-list or document-detail endpoint. Persisted evaluations can be fetched when their IDs are retained; upload persistence is revalidated indirectly through cited Guard/Ask responses.
-- The local extractor and embedder were used with the LLM disabled. Hosted-provider behavior, authentication/authorization, multi-user isolation, and production load have not been validated.
+- The four-case smoke run above is an earlier snapshot. The current [submission benchmark](../docs/SUBMISSION.md) uses 13 synthetic cases and reports per-mechanism scores.
+- Evaluations can be fetched by their IDs. The Memory library opens authorized documents and can show authorized relationships.
+- Local acceptance covers PostgreSQL, Ollama, and four synthetic department sessions. Real Google login, hosted providers and production load need separate verification.
 - Cloud Run files are templates with `REGION`, `PROJECT`, `TAG`, `WEB_HOST`, and the web API build argument still requiring deployment-specific substitution. No cloud resources were provisioned.

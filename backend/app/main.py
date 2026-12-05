@@ -29,7 +29,7 @@ from .postgres import PostgresRepository
 from .registry import PREMISE_ALIASES, PREMISE_REGISTRY
 from .seed import seed
 from .services import ask, ingest
-from .routing import route_revision_impacts
+from .routing import dependency_graph, route_revision_impacts
 from .proactive import proposal_brief
 from .retrieval import model_id
 from .store import store
@@ -281,6 +281,23 @@ def premise_history(key: str | None = Query(default=None), as_of: AwareDatetime 
         return memory.premise_history(PREMISE_ALIASES.get(key, key) if key else None)
 
 
+@app.get("/api/memory/relationships")
+def memory_relationships(as_of: AwareDatetime | None = None, actor: Identity = Depends(identity)):
+    with records(actor, cutoff=as_of) as memory:
+        nodes, outgoing = dependency_graph(memory)
+        edges = [{"source": source, "source_label": nodes[source].title if source in nodes else source,
+                  "target": target, "target_label": nodes[target].title, "citation": citation}
+                 for source, targets in outgoing.items() for target, citation in targets]
+        return {
+            "experiences": sorted(memory.experiences.values(), key=lambda exp: exp.known_at, reverse=True)[:100],
+            "premises": memory.premise_history()[-100:],
+            "alternatives": list(memory.alternatives.values())[:100],
+            "edges": edges[:150],
+            "butterfly_paths": [path for item in reversed(memory.intelligence) if item.mechanism == "BUTTERFLY"
+                                for path in item.dependency_paths][:50],
+        }
+
+
 @app.get("/api/intelligence", response_model=list[IntelligenceItem])
 def intelligence(view: str = Query("all", pattern="^(all|personal|department)$"),
                  as_of: AwareDatetime | None = None,
@@ -300,6 +317,5 @@ def ask_echo(request: AskRequest, actor: Identity = Depends(identity)) -> AskRes
 
 @app.post("/api/replay/run", response_model=ReplayMetrics)
 def replay(actor: Identity = Depends(identity)) -> ReplayMetrics:
-    with records(actor) as memory:
-        return run_replay(ReasoningEngine(memory))
+    return run_replay()
 

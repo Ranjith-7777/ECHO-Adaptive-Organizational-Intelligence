@@ -251,6 +251,7 @@ class IntelligenceItem(Ownership):
     retrieval: str | None = None
     personal: bool = False
     trigger_document_id: str | None = None
+    trigger_excerpt: str | None = None
 
 
 class IngestResponse(BaseModel):
@@ -291,7 +292,6 @@ class ReplayCase(BaseModel):
     id: str
     known_at: datetime
     request: EvaluateRequest
-    expected_warning: bool
 
 
 class ReplayMetrics(BaseModel):
@@ -305,4 +305,9 @@ class ReplayMetrics(BaseModel):
     false_alarm_rate: float | None
     evaluated_at: datetime = Field(default_factory=now_utc)
     cases: list[dict[str, Any]]
+    f1: float | None = None
+    verdict_accuracy: float | None = None
+    per_mechanism: dict[str, dict[str, int | float | None]] = Field(default_factory=dict)
+    median_latency_ms: float | None = None
+    warning_lead_time_seconds: float | None = None
 

@@ -1,4 +1,4 @@
-import type { Department, EvaluateRequest, Evaluation, IngestRequest, IngestResponse, IntelligenceItem, MemoryDocument, PremiseAnswer, Profile, ProviderStatus, ReplayMetrics } from "./types";
+import type { Department, EvaluateRequest, Evaluation, IngestRequest, IngestResponse, IntelligenceItem, MemoryDocument, MemoryRelationships, PremiseAnswer, Profile, ProviderStatus, ReplayMetrics } from "./types";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:8000";
 
@@ -34,7 +34,8 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
-  authConfig: () => request<{ google_client_id: string | null; demo_enabled: boolean }>("/api/auth/config"),
+  authConfig: () => request<{ google_client_id: string | null; demo_enabled: boolean; department_demo?: string[] }>("/api/auth/config"),
+  demoLogin: (department: string) => request<Profile>(`/api/auth/demo/${encodeURIComponent(department)}`, { method: "POST" }),
   aiStatus: () => request<{ generation: ProviderStatus; embedding: ProviderStatus; semantic_index_available: boolean }>("/api/ai/status"),
   profile: () => request<Profile>("/api/auth/me"),
   challenge: () => request<{ nonce: string }>("/api/auth/google/challenge", { method: "POST" }),
@@ -47,6 +48,7 @@ export const api = {
   documents: (view: "personal" | "department" | "organization") =>
     request<MemoryDocument[]>(`/api/documents?view=${view}`),
   document: (id: string) => request<MemoryDocument & {content: string}>(`/api/documents/${encodeURIComponent(id)}`),
+  relationships: () => request<MemoryRelationships>("/api/memory/relationships"),
   evaluate: (payload: EvaluateRequest) => request<Evaluation>("/api/guard/evaluate", {
     method: "POST",
     body: JSON.stringify(payload),

@@ -87,3 +87,27 @@ textarea:focus, input:focus { border-color:#70a78e; box-shadow:0 0 0 4px rgba(66
 .mechanism-antibody { background:#f6e6de; color:#8b3d2e; }
 .mechanism-bridge { background:#dcefe6; color:#235b4b; }
 .mechanism-blindspot { background:#efe6f5; color:#643f79; }
+.demo-identities { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:18px; }
+.demo-identities p { grid-column:1/-1; margin:0 0 4px; }
+.demo-identities button { min-height:44px; text-align:left; }
+.load-draft { margin-bottom:16px; }
+.inline-filter { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:12px 0; font-size:13px; font-weight:700; }
+.inline-filter select { max-width:100%; min-width:0; padding:7px; border:1px solid var(--line); border-radius:7px; background:white; color:var(--ink); font:inherit; }
+.metric-detail, .relationship-explorer { margin:16px 0; border-top:1px solid var(--line); padding-top:12px; }
+.relationship-explorer details { margin:10px 0; }
+.dependency-graph { list-style:none; margin:10px 0; padding:0; display:grid; gap:8px; }
+.dependency-graph li { padding:10px; background:#fff; border:1px solid var(--line); border-radius:9px; overflow-wrap:anywhere; }
+.dependency-graph li.path-highlight { border-color:#377859; background:#e6f1e9; box-shadow:inset 3px 0 #377859; }
+.dependency-graph li div { font-weight:700; }
+.activation blockquote { margin:8px 0 12px; padding:8px 12px; background:#f1f5f0; border-left:2px solid #7b9b87; overflow-wrap:anywhere; }
+.metric-grid { grid-template-columns:repeat(auto-fit,minmax(140px,1fr)); }
+.secondary, .primary, nav button { transition:background-color 150ms ease, border-color 150ms ease; }
+summary { cursor:pointer; }
+:is(button, summary, select, a):focus-visible { outline:2px solid #176d53; outline-offset:3px; }
+@media (max-width:480px) {
+  .workspace-overviews, .demo-identities, .field-grid { grid-template-columns:1fr; }
+  .memory-panel, .editor-panel { padding:20px; }
+}
+@media (prefers-reduced-motion:reduce) {
+  .secondary, .primary, nav button { transition:none; }
+}

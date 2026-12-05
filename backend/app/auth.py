@@ -18,7 +18,9 @@ from .config import get_settings
 
 NEXUS = "nexus-technologies"
 LEGACY = "legacy-demo"
+DEMO_NEXUS = "nexus-synthetic-demo"
 SESSION = "echo_session"
+DEMO_SESSION = "echo_department_demo_session"
 CHALLENGE = "echo_google_nonce"
 DEPARTMENTS = {"engineering", "finance", "security", "product"}
 ROLES = {"organization_admin", "department_member"}
@@ -74,20 +76,23 @@ PROFILE_QUERY = """
 
 def identity(request: Request) -> Identity:
     settings = get_settings()
+    cookie = DEMO_SESSION if settings.department_demo_active else SESSION
     if request.method not in {"GET", "HEAD", "OPTIONS"}:
-        trusted_origin(request, required=bool(request.cookies.get(SESSION)))
-    token = request.cookies.get(SESSION)
-    if token and not settings.demo_active:
+        trusted_origin(request, required=bool(request.cookies.get(cookie)))
+    token = request.cookies.get(cookie)
+    if token and (not settings.demo_active or settings.department_demo_active):
         with database(request) as connection:
             profile = connection.execute(PROFILE_QUERY + """
                 JOIN organization_sessions s ON s.user_id = m.user_id AND s.organization_id = m.organization_id
                 WHERE s.token_hash = %s AND s.expires_at > now() AND m.status = 'active'
             """, (digest(token),)).fetchone()
-        if profile and assignment(profile["email"]) == (profile["department_id"], profile["role"]):
-            profile["mode"] = "google"
+        demo = profile and profile["organization_id"] == DEMO_NEXUS
+        if profile and ((demo and settings.department_demo_active)
+                        or (not demo and assignment(profile["email"]) == (profile["department_id"], profile["role"]))):
+            profile["mode"] = "department_demo" if demo else "google"
             return Identity(profile["id"], frozenset({"member"}), profile["organization_id"],
                             profile["department_id"], profile)
-    if settings.demo_active:
+    if settings.demo_active and not settings.department_demo_active:
         bearer = request.headers.get("Authorization", "").removeprefix("Bearer ").encode()
         if settings.demo_reviewer_token and compare_digest(bearer, settings.demo_reviewer_token.encode()):
             return Identity("demo-reviewer", frozenset({"member", "reviewer"}))
@@ -125,7 +130,44 @@ def verify_google_token(credential: str, client_id: str) -> dict:
 @router.get("/auth/config")
 def auth_config():
     settings = get_settings()
-    return {"google_client_id": settings.google_client_id or None, "demo_enabled": settings.demo_active}
+    return {"google_client_id": settings.google_client_id or None,
+            "demo_enabled": settings.demo_active and not settings.department_demo_active,
+            **({"department_demo": sorted(DEPARTMENTS)} if settings.department_demo_active else {})}
+
+
+@router.post("/auth/demo/{department}")
+def department_demo_login(department: str, request: Request, response: Response):
+    settings = get_settings()
+    if not settings.department_demo_active or department not in DEPARTMENTS:
+        raise HTTPException(404, "Department demo unavailable")
+    trusted_origin(request, required=True)
+    if urlsplit(request.headers["Origin"]).hostname not in {"localhost", "127.0.0.1", "::1"}:
+        raise HTTPException(403, "Department demo requires a loopback origin")
+    user = f"echo-demo-{department}"
+    token = token_urlsafe(32)
+    with database(request) as connection:
+        connection.execute("INSERT INTO organizations(id,name) VALUES (%s,%s) ON CONFLICT DO NOTHING",
+                           (DEMO_NEXUS, "Nexus Technologies · Synthetic Demo"))
+        connection.execute("""
+            INSERT INTO departments(id,organization_id,name,description)
+            SELECT 'demo-' || id, %s, name, description FROM departments WHERE organization_id = %s
+            ON CONFLICT DO NOTHING
+        """, (DEMO_NEXUS, NEXUS))
+        connection.execute("""
+            INSERT INTO organization_users(id,google_subject,email,display_name)
+            SELECT %s,%s,%s,name || ' Demo' FROM departments WHERE id=%s ON CONFLICT DO NOTHING
+        """, (user, f"synthetic:{department}", f"{department}@echo-demo.invalid", f"demo-{department}"))
+        connection.execute("""
+            INSERT INTO memberships VALUES (%s,%s,%s,'department_member','active') ON CONFLICT DO NOTHING
+        """, (user, DEMO_NEXUS, f"demo-{department}"))
+        connection.execute("DELETE FROM organization_sessions WHERE expires_at <= now()")
+        if old_token := request.cookies.get(DEMO_SESSION):
+            connection.execute("DELETE FROM organization_sessions WHERE token_hash=%s", (digest(old_token),))
+        connection.execute("INSERT INTO organization_sessions VALUES (%s,%s,%s,now() + make_interval(secs => %s))",
+                           (digest(token), user, DEMO_NEXUS, settings.session_ttl_seconds))
+        profile = connection.execute(PROFILE_QUERY + " WHERE u.id=%s AND o.id=%s", (user, DEMO_NEXUS)).fetchone()
+    set_cookie(response, DEMO_SESSION, token, settings.session_ttl_seconds)
+    return {**profile, "mode": "department_demo"}
 
 
 @router.post("/auth/google/challenge")
@@ -215,10 +257,11 @@ def google_login(body: GoogleCredential, request: Request, response: Response):
 @router.post("/auth/logout")
 def logout(request: Request, response: Response):
     trusted_origin(request, required=True)
-    if token := request.cookies.get(SESSION):
+    cookie = DEMO_SESSION if get_settings().department_demo_active else SESSION
+    if token := request.cookies.get(cookie):
         with database(request) as connection:
             connection.execute("DELETE FROM organization_sessions WHERE token_hash = %s", (digest(token),))
-    clear_cookie(response, SESSION)
+    clear_cookie(response, cookie)
     clear_cookie(response, CHALLENGE)
     return {"signed_out": True}
 
@@ -260,4 +303,5 @@ def members(request: Request, actor: Identity = Depends(identity)):
         profiles = connection.execute(PROFILE_QUERY + " WHERE o.id = %s AND m.status = 'active' ORDER BY u.display_name",
                                       (actor.organization_id,)).fetchall()
     return [{key: value for key, value in profile.items() if key != "email"} for profile in profiles
-            if assignment(profile["email"]) == (profile["department_id"], profile["role"])]
+            if actor.organization_id == DEMO_NEXUS
+            or assignment(profile["email"]) == (profile["department_id"], profile["role"])]
