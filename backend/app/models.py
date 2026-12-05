@@ -1,0 +1,233 @@
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from enum import StrEnum
+from typing import Any, Literal
+from uuid import uuid4
+
+from pydantic import AwareDatetime, BaseModel, Field
+
+
+def now_utc() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+class Verdict(StrEnum):
+    BLOCK = "BLOCK"
+    VERIFY = "VERIFY"
+    PREMISE_CHANGED = "PREMISE_CHANGED"
+    CLEAR = "CLEAR"
+    SILENT = "SILENT"
+
+
+class Operator(StrEnum):
+    EQ = "eq"
+    NE = "ne"
+    LT = "lt"
+    LTE = "lte"
+    GT = "gt"
+    GTE = "gte"
+
+
+class Scope(BaseModel):
+    organization: str = "nexus"
+    team: str | None = None
+    project: str | None = None
+    service: str | None = None
+    environment: str | None = None
+
+    def specificity(self) -> int:
+        return sum(value is not None for value in (self.team, self.project, self.service, self.environment))
+
+    def compatible_with(self, other: "Scope") -> bool:
+        if self.organization != other.organization:
+            return False
+        return all(a is None or b is None or a == b for a, b in zip(
+            (self.team, self.project, self.service, self.environment),
+            (other.team, other.project, other.service, other.environment),
+        ))
+
+
+class Citation(BaseModel):
+    document_id: str
+    title: str
+    locator: str
+    quote: str
+
+
+class TypedPremise(BaseModel):
+    key: str = Field(pattern=r"^[a-z][a-z0-9_.]+$")
+    operator: Operator = Operator.EQ
+    value: float | int | str | bool
+    unit: str | None = None
+    scope: Scope
+    evidence: Citation | None = None
+
+
+class PremiseRevision(TypedPremise):
+    id: str = Field(default_factory=lambda: f"prem_{uuid4().hex[:12]}")
+    valid_from: datetime
+    valid_to: datetime | None = None
+    known_at: datetime = Field(default_factory=now_utc)
+    supersedes_id: str | None = None
+    is_registry_key: bool = True
+
+
+class DocumentRecord(BaseModel):
+    id: str = Field(default_factory=lambda: f"doc_{uuid4().hex[:12]}")
+    title: str
+    team: str
+    project: str
+    doc_type: str = "text"
+    content: str
+    doc_date: datetime
+    uploaded_at: datetime = Field(default_factory=now_utc)
+    access_roles: list[str] = Field(default_factory=lambda: ["member"])
+
+
+class Experience(BaseModel):
+    id: str = Field(default_factory=lambda: f"exp_{uuid4().hex[:12]}")
+    project: str
+    service: str
+    event_date: datetime
+    known_at: datetime
+    problem: str
+    root_cause: str
+    failed_action: str
+    outcome: str
+    premise_keys: list[str]
+    citations: list[Citation]
+
+
+class Dependency(BaseModel):
+    source_key: str
+    target_id: str
+    target_kind: Literal["decision", "alternative", "experience"]
+    description: str
+    citation: Citation
+
+
+class RejectedAlternative(BaseModel):
+    id: str
+    project: str
+    title: str
+    blocker_key: str
+    blocker_operator: Operator
+    blocker_value: float | int | str | bool
+    scope: Scope
+    citation: Citation
+
+
+class DraftPremises(BaseModel):
+    replica_count: int | None = Field(default=None, ge=1)
+    connections_per_replica: int | None = Field(default=None, ge=1)
+    request_rate: float | None = Field(default=None, ge=0)
+    rate_limit: float | None = Field(default=None, ge=0)
+    monthly_cost: float | None = Field(default=None, ge=0)
+    budget_cap: float | None = Field(default=None, ge=0)
+
+
+class EvaluateRequest(BaseModel):
+    project: str
+    service: str
+    environment: str = "production"
+    text: str = Field(min_length=10)
+    premises: DraftPremises = Field(default_factory=DraftPremises)
+    as_of: AwareDatetime | None = None
+
+
+class RuleCheck(BaseModel):
+    family: Literal["connections", "rate_limit", "budget"]
+    expression: str
+    observed: str
+    threshold: str | None = None
+    passed: bool | None = None
+
+
+class Question(BaseModel):
+    premise_key: str
+    prompt: str
+    expected_unit: str | None = None
+
+
+class Evaluation(BaseModel):
+    id: str = Field(default_factory=lambda: f"eval_{uuid4().hex[:12]}")
+    request: EvaluateRequest
+    verdict: Verdict
+    summary: str
+    checks: list[RuleCheck] = Field(default_factory=list)
+    questions: list[Question] = Field(default_factory=list)
+    citations: list[Citation] = Field(default_factory=list)
+    matched_experience_ids: list[str] = Field(default_factory=list)
+    created_at: datetime = Field(default_factory=now_utc)
+    answered_revision_id: str | None = None
+
+
+class PremiseAnswer(BaseModel):
+    key: str
+    value: float | int | str | bool
+    unit: str | None = None
+    effective_at: AwareDatetime = Field(default_factory=now_utc)
+    evidence: Citation
+
+
+class IngestRequest(BaseModel):
+    title: str
+    team: str
+    project: str
+    doc_date: AwareDatetime
+    content: str = Field(min_length=10)
+    doc_type: str = "text"
+    access_roles: list[str] = Field(default_factory=lambda: ["member"])
+
+
+class IntelligenceItem(BaseModel):
+    id: str = Field(default_factory=lambda: f"intel_{uuid4().hex[:12]}")
+    mechanism: Literal["ANTIBODY", "REWIND", "BUTTERFLY"]
+    verdict: Verdict
+    title: str
+    detail: str
+    citations: list[Citation]
+    affected_ids: list[str] = Field(default_factory=list)
+    created_at: datetime = Field(default_factory=now_utc)
+
+
+class IngestResponse(BaseModel):
+    document: DocumentRecord
+    extracted_premises: list[PremiseRevision]
+    intelligence: list[IntelligenceItem]
+    flagged_new_registry_keys: list[str]
+
+
+class AskRequest(BaseModel):
+    question: str = Field(min_length=3)
+    project: str | None = None
+    role: str = "member"
+
+
+class AskResponse(BaseModel):
+    answer: str
+    citations: list[Citation]
+    follow_ups: list[str]
+    abstained: bool = False
+
+
+class ReplayCase(BaseModel):
+    id: str
+    known_at: datetime
+    request: EvaluateRequest
+    expected_warning: bool
+
+
+class ReplayMetrics(BaseModel):
+    total: int
+    true_positives: int
+    false_positives: int
+    true_negatives: int
+    false_negatives: int
+    precision: float | None
+    recall: float | None
+    false_alarm_rate: float | None
+    evaluated_at: datetime = Field(default_factory=now_utc)
+    cases: list[dict[str, Any]]
+

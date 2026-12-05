@@ -1,0 +1,24 @@
+apiVersion: serving.knative.dev/v1
+kind: Service
+metadata:
+  name: echo-api
+spec:
+  template:
+    spec:
+      containers:
+        - image: REGION-docker.pkg.dev/PROJECT/echo/api:TAG
+          ports:
+            - containerPort: 8000
+          env:
+            - name: ECHO_DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: echo-database-url
+                  key: latest
+            - name: ECHO_LLM_PROVIDER
+              value: disabled
+          resources:
+            limits:
+              cpu: "1"
+              memory: 512Mi
+
