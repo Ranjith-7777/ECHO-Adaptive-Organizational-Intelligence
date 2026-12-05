@@ -22,8 +22,9 @@ from .registry import PREMISE_REGISTRY
 CONNECTION_CEILING = "db.max_connections"
 
 
-def request_scope(request: EvaluateRequest) -> Scope:
-    return Scope(project=request.project, service=request.service, environment=request.environment, resource=request.resource)
+def request_scope(request: EvaluateRequest, organization: str = "nexus") -> Scope:
+    return Scope(organization=organization, project=request.project, service=request.service,
+                 environment=request.environment, resource=request.resource)
 
 
 def extract_numbers(request: EvaluateRequest) -> dict[str, float | int | None]:
@@ -82,7 +83,7 @@ class ReasoningEngine:
                         values[field] = value
                         mode = "llm_assisted"
         draft_answers = draft_answers or {}
-        scope = request_scope(request)
+        scope = request_scope(request, "nexus" if self.store.organization_id == "legacy-demo" else self.store.organization_id)
         as_of = request.as_of or datetime.now(timezone.utc)
         checks: list[RuleCheck] = []
         questions: list[Question] = []
@@ -215,7 +216,7 @@ class ReasoningEngine:
         return evaluation
 
     def answer(self, evaluation: Evaluation, answer: PremiseAnswer) -> Evaluation:
-        scope = request_scope(evaluation.request)
+        scope = request_scope(evaluation.request, "nexus" if self.store.organization_id == "legacy-demo" else self.store.organization_id)
         known_at = datetime.now(timezone.utc)
         prior = evaluation.draft_answers.get(answer.key)
         revision = PremiseRevision(
@@ -228,11 +229,17 @@ class ReasoningEngine:
             known_at=known_at,
             supersedes_id=prior.id if prior else None,
             is_registry_key=answer.key in PREMISE_REGISTRY,
+            organization_id=evaluation.organization_id,
+            department_id=evaluation.department_id,
+            owner_user_id=evaluation.owner_user_id,
         )
         selected = prior if prior and prior.valid_from > revision.valid_from else revision
         answers = {**evaluation.draft_answers, answer.key: selected}
         updated = self.evaluate(evaluation.request, previous=evaluation, draft_answers=answers)
         updated.owner = evaluation.owner
+        updated.organization_id = evaluation.organization_id
+        updated.department_id = evaluation.department_id
+        updated.owner_user_id = evaluation.owner_user_id
         updated.draft_answers = answers
         updated.answer_provenance = "verified_document" if selected.evidence else "user_assertion"
         updated.answered_revision_id = revision.id

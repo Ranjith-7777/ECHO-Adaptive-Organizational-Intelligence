@@ -90,3 +90,50 @@ CREATE TABLE IF NOT EXISTS semantic_embeddings (
 CREATE INDEX IF NOT EXISTS semantic_embeddings_model_idx
   ON semantic_embeddings(model, dimensions, representation, document_id);
 
+CREATE TABLE IF NOT EXISTS organizations (
+  id text PRIMARY KEY, name text NOT NULL, created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS departments (
+  id text PRIMARY KEY, organization_id text NOT NULL REFERENCES organizations(id),
+  name text NOT NULL, description text NOT NULL, UNIQUE (organization_id, id)
+);
+CREATE TABLE IF NOT EXISTS organization_users (
+  id text PRIMARY KEY, google_subject text NOT NULL UNIQUE, email text NOT NULL,
+  display_name text NOT NULL, avatar_url text, created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS memberships (
+  user_id text NOT NULL REFERENCES organization_users(id),
+  organization_id text NOT NULL REFERENCES organizations(id), department_id text NOT NULL,
+  role text NOT NULL CHECK (role IN ('organization_admin','department_member')),
+  status text NOT NULL CHECK (status IN ('active','disabled')),
+  PRIMARY KEY (user_id, organization_id),
+  FOREIGN KEY (organization_id, department_id) REFERENCES departments(organization_id, id)
+);
+CREATE TABLE IF NOT EXISTS organization_sessions (
+  token_hash text PRIMARY KEY, user_id text NOT NULL, organization_id text NOT NULL,
+  expires_at timestamptz NOT NULL,
+  FOREIGN KEY (user_id, organization_id) REFERENCES memberships(user_id, organization_id)
+);
+CREATE INDEX IF NOT EXISTS organization_sessions_expiry_idx ON organization_sessions(expires_at);
+CREATE TABLE IF NOT EXISTS google_login_challenges (
+  nonce_hash text PRIMARY KEY, expires_at timestamptz NOT NULL
+);
+INSERT INTO organizations(id, name) VALUES ('nexus-technologies','Nexus Technologies'),
+  ('legacy-demo','ECHO Development Demo') ON CONFLICT DO NOTHING;
+INSERT INTO departments(id, organization_id, name, description) VALUES
+  ('engineering','nexus-technologies','Engineering','Systems design and technical operations'),
+  ('finance','nexus-technologies','Finance','Budgets and financial planning'),
+  ('security','nexus-technologies','Security & Compliance','Security controls and organizational policies'),
+  ('product','nexus-technologies','Product & Operations','Product planning and operations'),
+  ('legacy-department','legacy-demo','Development Demo','Isolated legacy and synthetic material')
+ON CONFLICT DO NOTHING;
+ALTER TABLE documents ADD COLUMN IF NOT EXISTS organization_id text NOT NULL DEFAULT 'legacy-demo' REFERENCES organizations(id);
+ALTER TABLE documents ADD COLUMN IF NOT EXISTS department_id text REFERENCES departments(id);
+ALTER TABLE documents ADD COLUMN IF NOT EXISTS owner_user_id text REFERENCES organization_users(id);
+ALTER TABLE documents ADD COLUMN IF NOT EXISTS visibility text NOT NULL DEFAULT 'PRIVATE'
+  CHECK (visibility IN ('PRIVATE','DEPARTMENT','ORGANIZATION'));
+CREATE INDEX IF NOT EXISTS documents_organization_idx ON documents(organization_id, department_id, owner_user_id);
+ALTER TABLE premise_revisions ADD COLUMN IF NOT EXISTS organization_id text NOT NULL DEFAULT 'legacy-demo' REFERENCES organizations(id);
+ALTER TABLE premise_revisions ADD COLUMN IF NOT EXISTS department_id text REFERENCES departments(id);
+ALTER TABLE premise_revisions ADD COLUMN IF NOT EXISTS owner_user_id text REFERENCES organization_users(id);
+

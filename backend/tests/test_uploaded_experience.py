@@ -53,7 +53,8 @@ def postgres_api(url):
         port = listener.getsockname()[1]
     env = {
         **os.environ, "ECHO_DATABASE_URL": url, "ECHO_SEED_DEMO": "false",
-        "ECHO_LLM_PROVIDER": "disabled",
+        "ECHO_LLM_PROVIDER": "disabled", "ECHO_DEMO_ENABLED": "true",
+        "ECHO_GOOGLE_CLIENT_ID": "", "ECHO_ENV": "development",
     }
     process = subprocess.Popen(
         [sys.executable, "-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", str(port)],

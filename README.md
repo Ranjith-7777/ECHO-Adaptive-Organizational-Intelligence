@@ -1,6 +1,6 @@
 # ECHO
 
-ECHO is a premise-aware organizational memory prototype for a two-person, 12-hour hackathon. It turns historical evidence into typed, scoped premises and uses deterministic rules to decide whether a current proposal should be blocked, verified, cleared, or revalidated after a premise changes.
+ECHO — Adaptive Organizational Intelligence turns historical evidence into typed, scoped premises and uses deterministic rules to evaluate current proposals. Nexus Technologies shares a single PostgreSQL-backed workspace across Engineering, Finance, Security & Compliance, and Product & Operations.
 
 ## First vertical slice
 
@@ -19,7 +19,7 @@ Copy-Item .env.example .env
 docker compose up --build
 ```
 
-Open `http://localhost:5173`; the API is at `http://localhost:8000/docs`.
+Open `http://localhost:5173`. The API is at `http://localhost:8000/docs`. Configure Google Sign-In or explicitly set `ECHO_DEMO_ENABLED=true` for the isolated local demo. See [organization setup](docs/ORGANIZATION.md).
 
 Compose stores uploads, premise revisions, evaluations, and intelligence in its PostgreSQL volume. When running the API by itself, set `ECHO_DATABASE_URL` to use PostgreSQL, or omit it to use the in-memory demo. The startup schema setup requires a database role that can create the application tables and access pgvector.
 Compose exposes the database on loopback port 55432 by default. Set `ECHO_DB_PORT` to choose a different host port.

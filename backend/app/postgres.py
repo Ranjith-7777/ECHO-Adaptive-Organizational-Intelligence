@@ -102,12 +102,14 @@ class PostgresRepository:
                 continue
             db.execute(
                 """INSERT INTO documents (id, title, team, project, doc_type, uploaded_at, doc_date, access_roles,
-                                           content_hash, metadata)
-                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
+                                           content_hash, metadata, organization_id, department_id, owner_user_id, visibility)
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
                 (item.id, item.title, item.team, item.project, item.doc_type,
                  item.uploaded_at, item.doc_date, item.access_roles, item.content_hash,
                  Jsonb(item.model_dump(mode="json", include={"service", "environment", "resource",
-                                                            "analysis", "extraction_version", "share_with_provider"}))),
+                                                            "analysis", "extraction_version", "share_with_provider",
+                                                            "source_type", "source_metadata", "updated_at"})),
+                 item.organization_id, item.department_id, item.owner_user_id, item.visibility),
             )
             db.execute(
                 "INSERT INTO chunks (id, document_id, locator, text) VALUES (%s, %s, %s, %s)",
@@ -129,13 +131,13 @@ class PostgresRepository:
             db.execute(
                 """INSERT INTO premise_revisions
                    (id, key, operator, value, unit, scope, evidence, valid_from, valid_to,
-                    known_at, supersedes_id, is_registry_key)
-                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
+                     known_at, supersedes_id, is_registry_key, organization_id, department_id, owner_user_id)
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
                 (item.id, item.key, item.operator, Jsonb(item.value), item.unit,
                  Jsonb(item.scope.model_dump(mode="json")),
                  Jsonb(item.evidence.model_dump(mode="json")) if item.evidence else None,
                  item.valid_from, item.valid_to, item.known_at,
-                 item.supersedes_id, item.is_registry_key),
+                 item.supersedes_id, item.is_registry_key, item.organization_id, item.department_id, item.owner_user_id),
             )
         for item in memory.evaluations.values():
             if item.id not in evaluations:

@@ -26,11 +26,25 @@ class Settings(BaseSettings):
     max_upload_chars: int = Field(default=24000, ge=10)
     demo_member_token: str = ""
     demo_reviewer_token: str = ""
+    demo_enabled: bool = False
+    google_client_id: str = ""
+    membership_assignments: dict[str, dict[str, str]] = Field(default_factory=dict)
+    session_ttl_seconds: int = Field(default=28800, ge=60, le=86400)
+    session_cookie_secure: bool | None = None
+    session_cookie_cross_site: bool = False
     dependency_depth: int = 3
 
     @property
     def cors_origin_list(self) -> list[str]:
         return [value.strip() for value in self.cors_origins.split(",") if value.strip()]
+
+    @property
+    def demo_active(self) -> bool:
+        return self.demo_enabled and self.env == "development" and not self.google_client_id
+
+    @property
+    def secure_cookies(self) -> bool:
+        return self.env != "development" or bool(self.session_cookie_secure) or self.session_cookie_cross_site
 
 
 @lru_cache

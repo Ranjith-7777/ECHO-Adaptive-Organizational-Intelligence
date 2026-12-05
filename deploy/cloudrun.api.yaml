@@ -10,6 +10,15 @@ spec:
           ports:
             - containerPort: 8000
           env:
+            - name: ECHO_ENV
+              value: production
+            - name: ECHO_GOOGLE_CLIENT_ID
+              value: GOOGLE_WEB_CLIENT_ID
+            - name: ECHO_MEMBERSHIP_ASSIGNMENTS
+              valueFrom:
+                secretKeyRef:
+                  name: echo-membership-assignments
+                  key: latest
             - name: ECHO_DATABASE_URL
               valueFrom:
                 secretKeyRef:

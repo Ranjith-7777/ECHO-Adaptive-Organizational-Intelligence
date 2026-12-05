@@ -1,0 +1,121 @@
+import { useEffect, useRef, useState } from "react";
+import App from "./App";
+import { api, ApiError } from "./api";
+import type { Profile } from "./types";
+
+type GoogleApi = {
+  initialize: (options: { client_id: string; nonce: string; callback: (response: { credential: string }) => void }) => void;
+  renderButton: (element: HTMLElement, options: { theme: string; size: string; text: string }) => void;
+  disableAutoSelect: () => void;
+};
+
+function googleAccounts() {
+  return (window as Window & { google?: { accounts: { id: GoogleApi } } }).google?.accounts.id;
+}
+
+let loadingScript: Promise<void> | undefined;
+function loadGoogle() {
+  if (googleAccounts()) return Promise.resolve();
+  loadingScript ??= new Promise<void>((resolve, reject) => {
+    const script = document.createElement("script");
+    script.src = "https://accounts.google.com/gsi/client";
+    script.async = true;
+    script.onload = () => resolve();
+    script.onerror = () => {
+      loadingScript = undefined;
+      script.remove();
+      reject(new Error("Could not load Google Sign-In."));
+    };
+    document.head.appendChild(script);
+  });
+  return loadingScript;
+}
+
+function GoogleButton({ clientId, onLogin }: { clientId: string; onLogin: (profile: Profile) => void }) {
+  const container = useRef<HTMLDivElement>(null);
+  const pendingChallenge = useRef<ReturnType<typeof api.challenge> | undefined>(undefined);
+  const [error, setError] = useState("");
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    let current = true;
+    pendingChallenge.current ??= api.challenge();
+    Promise.all([pendingChallenge.current, loadGoogle()]).then(([{ nonce }]) => {
+      const google = googleAccounts();
+      if (!current || !container.current) return;
+      if (!google) throw new Error("Google Sign-In is currently unavailable.");
+      container.current.replaceChildren();
+      google.initialize({
+        client_id: clientId,
+        nonce,
+        callback: ({ credential }) => {
+          if (!current) return;
+          api.googleLogin(credential).then((profile) => { if (current) onLogin(profile); })
+            .catch((err: Error) => { if (current) setError(err.message); });
+        },
+      });
+      google.renderButton(container.current, { theme: "outline", size: "large", text: "signin_with" });
+    }).catch((err: Error) => { if (current) setError(err.message); });
+    return () => { current = false; };
+  }, [attempt, clientId, onLogin]);
+  return <>
+    <div ref={container} />
+    {error && <><p role="alert" className="error">{error}</p><button type="button" className="secondary" onClick={() => {
+      pendingChallenge.current = undefined;
+      setError("");
+      setAttempt((value) => value + 1);
+    }}>Refresh sign-in</button></>}
+  </>;
+}
+
+export default function Authentication() {
+  const [profile, setProfile] = useState<Profile | null>(null);
+  const [config, setConfig] = useState<Awaited<ReturnType<typeof api.authConfig>> | null>(null);
+  const [pending, setPending] = useState(true);
+  const [error, setError] = useState("");
+  const [restore, setRestore] = useState(0);
+  useEffect(() => {
+    let current = true;
+    Promise.all([api.authConfig(), api.profile().catch((err: Error) => {
+      if (err instanceof ApiError && err.status === 401) return null;
+      throw err;
+    })]).then(([nextConfig, user]) => {
+      if (current) {
+        setConfig(nextConfig);
+        setProfile(user?.mode === "demo" ? null : user);
+      }
+    }).catch((err: Error) => { if (current) setError(err.message); })
+      .finally(() => { if (current) setPending(false); });
+    const expire = () => { setProfile(null); setError("Your session expired. Sign in again."); };
+    window.addEventListener("echo-session-expired", expire);
+    return () => { current = false; window.removeEventListener("echo-session-expired", expire); };
+  }, [restore]);
+
+  async function logout() {
+    if (profile?.mode === "google") await api.logout();
+    googleAccounts()?.disableAutoSelect();
+    setError("");
+    setProfile(null);
+  }
+  if (profile) return <App key={profile.id} profile={profile} onLogout={logout} />;
+  return <main className="signin-shell">
+    <section className="signin-card" aria-labelledby="signin-title">
+      <span className="brand-mark">E</span>
+      <p className="signin-organization">{config?.demo_enabled ? "ECHO Development Demo" : "Nexus Technologies"}</p>
+      <h1 id="signin-title">Sign in to ECHO</h1>
+      <p>Access your department’s decisions and shared organizational memory.</p>
+      {pending && <p role="status">Checking your session…</p>}
+      {error && <p className="error" role="alert">{error}</p>}
+      {!pending && config?.google_client_id && <GoogleButton clientId={config.google_client_id} onLogin={setProfile} />}
+      {!pending && config?.demo_enabled && <>
+        <button className="primary" onClick={() => api.profile().then(setProfile).catch((err: Error) => setError(err.message))}>
+          Enter local development demo
+        </button>
+        <p className="signin-note">Development demo uses an isolated identity without Google authentication.</p>
+      </>}
+      {!pending && !config?.google_client_id && !config?.demo_enabled && <p className="signin-note">Ask your ECHO administrator to configure Google Sign-In.</p>}
+      {!pending && !config && <button className="secondary" onClick={() => {
+        setError(""); setPending(true); setRestore((value) => value + 1);
+      }}>Retry connection</button>}
+    </section>
+  </main>;
+}

@@ -54,6 +54,7 @@ class Citation(BaseModel):
     title: str
     locator: str
     quote: str
+    department: str | None = None
 
 
 class TypedPremise(BaseModel):
@@ -65,7 +66,13 @@ class TypedPremise(BaseModel):
     evidence: Citation | None = None
 
 
-class PremiseRevision(TypedPremise):
+class Ownership(BaseModel):
+    organization_id: str = "legacy-demo"
+    department_id: str | None = None
+    owner_user_id: str | None = None
+
+
+class PremiseRevision(TypedPremise, Ownership):
     id: str = Field(default_factory=lambda: f"prem_{uuid4().hex[:12]}")
     valid_from: datetime
     valid_to: datetime | None = None
@@ -74,7 +81,7 @@ class PremiseRevision(TypedPremise):
     is_registry_key: bool = True
 
 
-class DocumentRecord(BaseModel):
+class DocumentRecord(Ownership):
     id: str = Field(default_factory=lambda: f"doc_{uuid4().hex[:12]}")
     title: str
     team: str
@@ -91,9 +98,13 @@ class DocumentRecord(BaseModel):
     analysis: dict[str, Any] | None = None
     extraction_version: str | None = None
     share_with_provider: bool = False
+    visibility: Literal["PRIVATE", "DEPARTMENT", "ORGANIZATION"] = "PRIVATE"
+    source_type: Literal["manual", "google_drive", "google_docs", "gmail", "google_calendar"] = "manual"
+    source_metadata: dict[str, Any] = Field(default_factory=dict)
+    updated_at: datetime | None = None
 
 
-class Experience(BaseModel):
+class Experience(Ownership):
     id: str = Field(default_factory=lambda: f"exp_{uuid4().hex[:12]}")
     project: str
     service: str
@@ -116,7 +127,7 @@ class Dependency(BaseModel):
     citation: Citation
 
 
-class RejectedAlternative(BaseModel):
+class RejectedAlternative(Ownership):
     id: str
     project: str
     title: str
@@ -125,6 +136,7 @@ class RejectedAlternative(BaseModel):
     blocker_value: float | int | str | bool
     scope: Scope
     citation: Citation
+    estimated_cost: float | None = None
 
 
 class DraftPremises(BaseModel):
@@ -160,7 +172,7 @@ class Question(BaseModel):
     expected_unit: str | None = None
 
 
-class Evaluation(BaseModel):
+class Evaluation(Ownership):
     id: str = Field(default_factory=lambda: f"eval_{uuid4().hex[:12]}")
     request: EvaluateRequest
     verdict: Verdict
@@ -197,9 +209,10 @@ class IngestRequest(BaseModel):
     resource: str | None = Field(default=None, min_length=1)
     access_roles: list[str] = Field(default_factory=lambda: ["member"])
     share_with_provider: bool = False
+    visibility: Literal["PRIVATE", "DEPARTMENT", "ORGANIZATION"] = "PRIVATE"
 
 
-class IntelligenceItem(BaseModel):
+class IntelligenceItem(Ownership):
     id: str = Field(default_factory=lambda: f"intel_{uuid4().hex[:12]}")
     mechanism: Literal["ANTIBODY", "REWIND", "BUTTERFLY"]
     verdict: Verdict

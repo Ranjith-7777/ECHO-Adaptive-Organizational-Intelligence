@@ -1,14 +1,16 @@
 import os
 from contextlib import asynccontextmanager, contextmanager
 
-from fastapi import Depends, FastAPI, HTTPException, Query
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.responses import JSONResponse
 from pydantic import AwareDatetime
 
 from .config import get_settings
 from .engine import CONNECTION_CEILING, ReasoningEngine, request_scope
-from .evidence import Identity, authorized_view, identity, normalize, verified_citation
+from .auth import Identity, LEGACY, identity, router as auth_router
+from .evidence import authorized_view, normalize, verified_citation
 from .models import (
     AskRequest,
     AskResponse,
@@ -27,6 +29,7 @@ from .postgres import PostgresRepository
 from .registry import PREMISE_ALIASES, PREMISE_REGISTRY
 from .seed import seed
 from .services import ask, ingest
+from .routing import route_revision_impacts
 from .store import store
 
 
@@ -54,6 +57,7 @@ def raw_records(*, write: bool):
 def records(actor: Identity, *, write: bool = False, cutoff=None):
     with raw_records(write=write) as memory:
         view = authorized_view(memory, actor, cutoff)
+        existing_documents = set(view.documents)
         counts = {name: len(getattr(view, name)) for name in ("premises", "dependencies", "intelligence")}
         yield view
         if write:
@@ -61,9 +65,20 @@ def records(actor: Identity, *, write: bool = False, cutoff=None):
                 getattr(memory, name).extend(getattr(view, name)[count:])
             for name in ("documents", "experiences", "evaluations", "alternatives"):
                 getattr(memory, name).update(getattr(view, name))
+            if actor.organization_id != LEGACY:
+                for key in view.documents.keys() - existing_documents:
+                    route_revision_impacts(memory, view.documents[key])
 
 
 app = FastAPI(title="ECHO API", version="0.1.0", description="Premise-aware organizational memory", lifespan=lifespan)
+app.state.database_url = lambda: repository.url if repository else None
+app.include_router(auth_router)
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_error(_request, error):
+    return JSONResponse({"detail": [{"loc": issue["loc"], "msg": issue["msg"], "type": issue["type"]}
+                                    for issue in error.errors()]}, status_code=422)
 
 
 class RequestSizeLimit:
@@ -102,6 +117,14 @@ app.add_middleware(RequestSizeLimit)
 app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origin_list, allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
 
 
+@app.middleware("http")
+async def prevent_api_caching(request: Request, call_next):
+    response = await call_next(request)
+    if request.url.path.startswith("/api/"):
+        response.headers["Cache-Control"] = "no-store"
+    return response
+
+
 @app.get("/health")
 def health() -> dict[str, str]:
     return {"status": "ok", "storage": "postgresql" if repository else "memory", "llm_provider": providers.llm_name, "embedding_provider": providers.embedding_name}
@@ -123,6 +146,9 @@ def evaluate(request: EvaluateRequest, actor: Identity = Depends(identity)) -> E
     with records(actor, write=True, cutoff=request.as_of) as memory:
         evaluation = ReasoningEngine(memory, providers).evaluate(request)
         evaluation.owner = actor.name
+        evaluation.organization_id = actor.organization_id
+        evaluation.department_id = actor.department_id
+        evaluation.owner_user_id = actor.name if actor.organization_id != LEGACY else None
         return evaluation
 
 
@@ -157,7 +183,7 @@ def answer_evaluation(evaluation_id: str, answer: PremiseAnswer, actor: Identity
             cutoff = evaluation.request.as_of
             document = memory.documents.get(answer.evidence.document_id)
             verified = document and verified_citation(document, answer.evidence.quote)
-            scope = request_scope(evaluation.request)
+            scope = request_scope(evaluation.request, "nexus" if actor.organization_id == LEGACY else actor.organization_id)
             if not verified or not any(
                 p.key == answer.key and p.value == answer.value and p.evidence
                 and p.evidence.document_id == verified.document_id
@@ -177,12 +203,34 @@ def answer_evaluation(evaluation_id: str, answer: PremiseAnswer, actor: Identity
 def ingest_document(request: IngestRequest, actor: Identity = Depends(identity)) -> IngestResponse:
     if len(request.content) > settings.max_upload_chars:
         raise HTTPException(413, "Upload exceeds character limit")
-    if not request.access_roles or not set(request.access_roles) <= actor.roles:
+    if actor.organization_id == LEGACY and (not request.access_roles or not set(request.access_roles) <= actor.roles):
         raise HTTPException(403, "Invalid document access roles")
     if "\0" in request.content or len(request.content.strip()) < 10:
         raise HTTPException(422, "Provide at least 10 characters of plain text")
+    if actor.profile:
+        request = request.model_copy(update={"team": actor.profile["department_name"], "access_roles": ["member"]})
     with records(actor, write=True) as memory:
-        return ingest(memory, ReasoningEngine(memory), request, providers)
+        return ingest(memory, ReasoningEngine(memory), request, providers, actor)
+
+
+@app.get("/api/documents")
+def document_list(view: str = Query("personal", pattern="^(personal|department|organization)$"),
+                  actor: Identity = Depends(identity)):
+    with records(actor) as memory:
+        return [doc.model_dump(exclude={"content", "analysis", "source_metadata", "content_hash", "access_roles",
+                                         "extraction_version"})
+                for doc in sorted(memory.documents.values(), key=lambda item: item.uploaded_at, reverse=True)
+                if (view == "personal" and (doc.owner_user_id == actor.name or actor.organization_id == LEGACY)
+                    or view == "department" and doc.department_id == actor.department_id and doc.visibility != "PRIVATE"
+                    or view == "organization" and doc.visibility == "ORGANIZATION")]
+
+
+@app.get("/api/documents/{document_id}")
+def document_detail(document_id: str, actor: Identity = Depends(identity)):
+    with records(actor) as memory:
+        if document_id not in memory.documents:
+            raise HTTPException(404, "Document not found")
+        return memory.documents[document_id]
 
 
 @app.get("/api/premises/history", response_model=list[PremiseRevision])
@@ -192,9 +240,13 @@ def premise_history(key: str | None = Query(default=None), as_of: AwareDatetime 
 
 
 @app.get("/api/intelligence", response_model=list[IntelligenceItem])
-def intelligence(actor: Identity = Depends(identity)) -> list[IntelligenceItem]:
+def intelligence(view: str = Query("all", pattern="^(all|personal|department)$"),
+                 actor: Identity = Depends(identity)) -> list[IntelligenceItem]:
     with records(actor) as memory:
-        return list(reversed(memory.intelligence))
+        return [item for item in reversed(memory.intelligence)
+                if view == "all" or actor.organization_id == LEGACY
+                or view == "personal" and item.owner_user_id == actor.name
+                or view == "department" and item.department_id == actor.department_id]
 
 
 @app.post("/api/ask", response_model=AskResponse)

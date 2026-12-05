@@ -1,31 +1,17 @@
 import unicodedata
-from dataclasses import dataclass
 from datetime import datetime
-from hmac import compare_digest
-
-from fastapi import HTTPException, Request
-
-from .config import get_settings
+from .auth import Identity, LEGACY
 from .models import Citation, DocumentRecord, now_utc
 from .store import MemoryStore
 
 
-@dataclass(frozen=True)
-class Identity:
-    name: str
-    roles: frozenset[str]
-
-
-def identity(request: Request) -> Identity:
-    settings = get_settings()
-    token = request.headers.get("Authorization", "").removeprefix("Bearer ").encode()
-    if settings.demo_reviewer_token and compare_digest(token, settings.demo_reviewer_token.encode()):
-        return Identity("demo-reviewer", frozenset({"member", "reviewer"}))
-    if settings.demo_member_token and compare_digest(token, settings.demo_member_token.encode()):
-        return Identity("demo-member", frozenset({"member"}))
-    if token or settings.demo_member_token or settings.env != "development":
-        raise HTTPException(401, "A configured demo identity is required")
-    return Identity("local-demo", frozenset({"member"}))
+def can_read_document(doc: DocumentRecord, actor: Identity) -> bool:
+    if doc.organization_id != actor.organization_id:
+        return False
+    if actor.organization_id == LEGACY:
+        return bool(actor.roles.intersection(doc.access_roles))
+    return (doc.visibility == "ORGANIZATION" or doc.owner_user_id == actor.name
+            or (doc.visibility == "DEPARTMENT" and doc.department_id == actor.department_id))
 
 
 def normalize(text: str) -> str:
@@ -38,14 +24,16 @@ def verified_citation(document: DocumentRecord, quote: str) -> Citation | None:
         return None
     offset = document.content.find(quote)
     locator = f"Characters {offset + 1}–{offset + len(quote)}" if offset >= 0 else "Normalized document text"
-    return Citation(document_id=document.id, title=document.title, locator=locator, quote=quote)
+    return Citation(document_id=document.id, title=document.title, locator=locator, quote=quote,
+                    department=document.team if document.organization_id != LEGACY else None)
 
 
 def authorized_view(store: MemoryStore, actor: Identity, cutoff: datetime | None = None) -> MemoryStore:
     view = MemoryStore()
+    view.organization_id = actor.organization_id
     cutoff = min(cutoff, now_utc()) if cutoff else now_utc()
     view.documents = {key: doc for key, doc in store.documents.items()
-                      if actor.roles.intersection(doc.access_roles)
+                      if can_read_document(doc, actor)
                       and doc.uploaded_at <= cutoff and doc.doc_date <= cutoff}
 
     def supported(citation: Citation) -> bool:
@@ -57,9 +45,14 @@ def authorized_view(store: MemoryStore, actor: Identity, cutoff: datetime | None
     view.premises = [value for value in store.premises
                      if value.known_at <= cutoff and value.evidence and supported(value.evidence)]
     view.evaluations = {key: value for key, value in store.evaluations.items()
-                        if value.owner == actor.name and all(map(supported, value.citations))
+                        if value.organization_id == actor.organization_id and value.owner == actor.name
+                        and all(map(supported, value.citations))
                         and all(not p.evidence or supported(p.evidence) for p in value.draft_answers.values())}
-    view.intelligence = [value for value in store.intelligence if value.citations and all(map(supported, value.citations))]
+    view.intelligence = [value for value in store.intelligence
+                         if value.organization_id == actor.organization_id and value.citations
+                         and (actor.organization_id == LEGACY or value.owner_user_id == actor.name
+                              or value.department_id == actor.department_id)
+                         and all(map(supported, value.citations))]
     view.alternatives = {key: value for key, value in store.alternatives.items() if supported(value.citation)}
     view.dependencies = [value for value in store.dependencies if supported(value.citation)]
     view.vectors = store.vectors

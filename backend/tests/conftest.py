@@ -13,6 +13,9 @@ def reset_store(monkeypatch):
     # Unit tests must remain isolated from a developer's local .env/database.
     # PostgreSQL acceptance tests opt in by replacing this repository explicitly.
     monkeypatch.setattr(main, "repository", None)
+    monkeypatch.setattr(main.settings, "env", "development")
+    monkeypatch.setattr(main.settings, "demo_enabled", True)
+    monkeypatch.setattr(main.settings, "google_client_id", "")
     store.documents.clear()
     store.experiences.clear()
     store.premises.clear()
@@ -20,6 +23,7 @@ def reset_store(monkeypatch):
     store.intelligence.clear()
     store.dependencies.clear()
     store.alternatives.clear()
+    store.vectors.clear()
     seed(store)
     yield
 

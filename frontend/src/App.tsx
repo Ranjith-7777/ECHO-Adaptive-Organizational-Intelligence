@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { api } from "./api";
-import type { Citation, EvaluateRequest, Evaluation, IngestResponse, IntelligenceItem, PremiseAnswer, PremiseRevision, ReplayMetrics, Verdict } from "./types";
+import type { Citation, Department, EvaluateRequest, Evaluation, IngestResponse, IntelligenceItem, MemoryDocument, PremiseAnswer, PremiseRevision, Profile, ReplayMetrics, Verdict, Visibility } from "./types";
 
 type Tab = "Workspace" | "Ask ECHO" | "Memory" | "Replay";
 
@@ -21,7 +21,7 @@ function Evidence({ citations, expanded = false }: { citations: Citation[]; expa
     {citations.map((citation) => <details key={`${citation.document_id}-${citation.locator}`} className="evidence" open={expanded || undefined}>
       <summary><span>Evidence</span>{citation.title}</summary>
       <blockquote>“{citation.quote}”</blockquote>
-      <small>{citation.locator}</small>
+      <small>{[citation.department, citation.locator].filter(Boolean).join(" · ")}</small>
     </details>)}
   </div>;
 }
@@ -252,13 +252,15 @@ function Ask() {
   </section>;
 }
 
-function Memory({ active, uploads, onIngest }: {
+function Memory({ active, uploads, onIngest, profile }: {
   active: boolean;
   uploads: IngestResponse[];
   onIngest: (result: IngestResponse) => void;
+  profile?: Profile;
 }) {
   const [fields, setFields] = useState({ title: "", team: "", project: "", service: "", environment: "", resource: "", date: "", content: "" });
   const [shareWithProvider, setShareWithProvider] = useState(false);
+  const [visibility, setVisibility] = useState<Visibility>("PRIVATE");
   const [file, setFile] = useState<File | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const [items, setItems] = useState<IntelligenceItem[]>([]);
@@ -273,13 +275,15 @@ function Memory({ active, uploads, onIngest }: {
     if (!active) return;
     let current = true;
     setIntelligenceError("");
-    api.intelligence().then((result) => {
-      if (current) setItems(result);
+    const refresh = () => { api.intelligence().then((result) => {
+      if (current) { setItems(result); setIntelligenceError(""); }
     }).catch((err) => {
       if (current) setIntelligenceError(errorMessage(err, "Could not load Memory activations."));
-    });
-    return () => { current = false; };
-  }, [active]);
+    }); };
+    refresh();
+    const timer = profile ? window.setInterval(refresh, 15000) : undefined;
+    return () => { current = false; window.clearInterval(timer); };
+  }, [active, profile]);
 
   function edit(field: keyof typeof fields, value: string) {
     setFields((previous) => ({ ...previous, [field]: value }));
@@ -290,7 +294,7 @@ function Memory({ active, uploads, onIngest }: {
     event.preventDefault();
     if (busy) return;
     const { title, project, team } = {
-      title: fields.title.trim(), project: fields.project.trim(), team: fields.team.trim(),
+      title: fields.title.trim(), project: fields.project.trim(), team: profile?.mode === "google" ? profile.department_name : fields.team.trim(),
     };
     const date = new Date(`${fields.date}T00:00:00Z`);
     if (!title || !project || !team || !Number.isFinite(date.getTime())) {
@@ -326,6 +330,7 @@ function Memory({ active, uploads, onIngest }: {
         ...(fields.environment.trim() && { environment: fields.environment.trim() }),
         ...(fields.resource.trim() && { resource: fields.resource.trim() }),
         ...(shareWithProvider && { share_with_provider: true }),
+        ...(profile?.mode === "google" && { visibility }),
       }));
     } catch (err) {
       setError(errorMessage(err, "Could not ingest the postmortem."));
@@ -342,7 +347,10 @@ function Memory({ active, uploads, onIngest }: {
         <div className="field-grid upload-metadata">
           <label>Title<input value={fields.title} onChange={(e) => edit("title", e.target.value)} /></label>
           <label>Project<input value={fields.project} onChange={(e) => edit("project", e.target.value)} /></label>
-          <label>Team<input value={fields.team} onChange={(e) => edit("team", e.target.value)} /></label>
+          {profile?.mode === "google" ? <label>Visibility<select value={visibility} onChange={(e) => setVisibility(e.target.value as Visibility)}>
+            <option value="PRIVATE">Private · only you</option><option value="DEPARTMENT">Department · {profile.department_name}</option>
+            <option value="ORGANIZATION">Organization · {profile.organization_name}</option>
+          </select></label> : <label>Team<input value={fields.team} onChange={(e) => edit("team", e.target.value)} /></label>}
           <label>Document date<input type="date" value={fields.date} onChange={(e) => edit("date", e.target.value)} /></label>
           <label>Service (optional)<input value={fields.service} onChange={(e) => edit("service", e.target.value)} /></label>
           <label>Environment (optional)<input value={fields.environment} onChange={(e) => edit("environment", e.target.value)} /></label>
@@ -364,6 +372,7 @@ function Memory({ active, uploads, onIngest }: {
       {error && <p className="error" role="alert">{error}</p>}
     </form>
     <div className="activation-list">
+      {profile && active && <MemoryLibrary profile={profile} revision={uploads.length} />}
       {latest && <article className="activation">
         <h2>Last successful ingestion</h2>
         <p role="status">{latest.document.title} · {latest.document.project} · {latest.document.team} · {latest.document.doc_date.slice(0, 10)}</p>
@@ -403,16 +412,96 @@ function Replay() {
   </section>;
 }
 
-export default function App() {
+function MemoryLibrary({ profile, revision }: { profile: Profile; revision: number }) {
+  const [view, setView] = useState<"personal" | "department" | "organization">("personal");
+  const [documents, setDocuments] = useState<MemoryDocument[]>([]);
+  const [opened, setOpened] = useState<Awaited<ReturnType<typeof api.document>> | null>(null);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(true);
+  const detailRequest = useRef(0);
+  useEffect(() => {
+    let current = true;
+    setBusy(true);
+    setError("");
+    api.documents(view).then((result) => { if (current) setDocuments(result); })
+      .catch((err) => { if (current) setError(errorMessage(err, "Could not load documents.")); })
+      .finally(() => { if (current) setBusy(false); });
+    return () => { current = false; detailRequest.current += 1; };
+  }, [view, revision]);
+  async function open(id: string) {
+    const request = ++detailRequest.current;
+    setError("");
+    try {
+      const result = await api.document(id);
+      if (request === detailRequest.current) setOpened(result);
+    } catch (err) {
+      if (request === detailRequest.current) setError(errorMessage(err, "Could not open document."));
+    }
+  }
+  return <section className="activation">
+    <h2>Memory library</h2>
+    <label className="memory-view">Show <select value={view} onChange={(e) => {
+      setOpened(null); setDocuments([]); setView(e.target.value as typeof view);
+    }}>
+      <option value="personal">Personal documents</option>
+      <option value="department">Department memory</option>
+      <option value="organization">Shared organization memory</option>
+    </select></label>
+    {busy && <p role="status">Loading documents…</p>}
+    {error && <p className="error" role="alert">{error}</p>}
+    {!busy && !error && !documents.length && <p>No accessible documents in this view.</p>}
+    {!busy && documents.length > 0 && <ul className="memory-list">{documents.map((doc) => <li key={doc.id}>
+      <button className="secondary" onClick={() => open(doc.id)}>{doc.title}</button>
+      <small>{doc.team} · {doc.visibility.toLowerCase()}{doc.owner_user_id === profile.id ? " · Owned by you" : ""}</small>
+    </li>)}</ul>}
+    {opened && <article><h3>{opened.title}</h3><pre className="source-text">{opened.content}</pre></article>}
+  </section>;
+}
+
+function OrganizationOverview() {
+  const [open, setOpen] = useState(false);
+  const [data, setData] = useState<{ departments: Department[]; members: Profile[] } | null>(null);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    if (!open) return;
+    let current = true;
+    setError("");
+    Promise.all([api.organization(), api.members()]).then(([org, members]) => {
+      if (current) setData({ departments: org.departments, members });
+    }).catch((err) => { if (current) setError(errorMessage(err, "Could not load the organization.")); });
+    return () => { current = false; };
+  }, [open]);
+  return <section className="org-overview">
+    <button className="secondary" aria-expanded={open} onClick={() => setOpen(!open)}>Organization overview</button>
+    {open && <div className="org-content">
+      {error && <p role="alert" className="error">{error}</p>}
+      {!data && !error && <p role="status">Loading organization…</p>}
+      {data && !data.departments.length && <p>No departments are registered for this demo.</p>}
+      {data?.departments.map((dept) => <article key={dept.id}>
+        <h3>{dept.name}</h3><p>{dept.description}</p>
+        {data.members.filter((member) => member.department_id === dept.id).map((member) =>
+          <p key={member.id}>{member.display_name}{member.role === "organization_admin" ? " · Admin" : ""}</p>)}
+      </article>)}
+    </div>}
+  </section>;
+}
+
+export default function App({ profile, onLogout }: { profile?: Profile; onLogout?: () => Promise<void> } = {}) {
   const [tab, setTab] = useState<Tab>("Workspace");
   const [uploads, setUploads] = useState<IngestResponse[]>([]);
+  const [logoutError, setLogoutError] = useState("");
   const tabs: Tab[] = ["Workspace", "Ask ECHO", "Memory", "Replay"];
   return <div className="app-shell">
-    <header><a className="brand" href="#"><span className="brand-mark">E</span><span><strong>ECHO</strong><small>ORGANIZATIONAL IMMUNE SYSTEM</small></span></a><nav aria-label="Primary navigation">{tabs.map((item) => <button key={item} className={tab === item ? "active" : ""} onClick={() => setTab(item)}>{item}</button>)}</nav><div className="mode"><i />Local evidence mode</div></header>
+    <header><a className="brand" href="#"><span className="brand-mark">E</span><span><strong>ECHO</strong><small>{profile?.organization_name ?? "ADAPTIVE ORGANIZATIONAL INTELLIGENCE"}</small></span></a><nav aria-label="Primary navigation">{tabs.map((item) => <button key={item} className={tab === item ? "active" : ""} onClick={() => setTab(item)}>{item}</button>)}</nav>{profile && <div className="account">
+      {profile.avatar_url ? <img src={profile.avatar_url} alt="" referrerPolicy="no-referrer" /> : <span className="account-initial">{profile.display_name[0]}</span>}
+      <span><strong>{profile.display_name}</strong><small>{profile.department_name}</small></span>
+      <button className="secondary" onClick={() => onLogout?.().catch((err) => setLogoutError(errorMessage(err, "Could not sign out.")))}>Sign out</button>
+    </div>}</header>
     <main>
-      <div hidden={tab !== "Workspace"}><Workspace uploads={uploads} /></div>
+      {logoutError && <p className="error" role="alert">{logoutError}</p>}
+      <div hidden={tab !== "Workspace"}>{profile && <OrganizationOverview />}<Workspace uploads={uploads} /></div>
       {tab === "Ask ECHO" && <Ask />}
-      <div hidden={tab !== "Memory"}><Memory active={tab === "Memory"} uploads={uploads} onIngest={(result) => setUploads((previous) => [result, ...previous])} /></div>
+      <div hidden={tab !== "Memory"}><Memory active={tab === "Memory"} uploads={uploads} profile={profile} onIngest={(result) => setUploads((previous) => [result, ...previous])} /></div>
       {tab === "Replay" && <Replay />}
     </main>
     <footer><span>ECHO prototype</span><span>Evidence before confidence · History before hindsight</span></footer>

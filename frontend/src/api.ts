@@ -1,12 +1,17 @@
-import type { EvaluateRequest, Evaluation, IngestRequest, IngestResponse, IntelligenceItem, PremiseAnswer, ReplayMetrics } from "./types";
+import type { Department, EvaluateRequest, Evaluation, IngestRequest, IngestResponse, IntelligenceItem, MemoryDocument, PremiseAnswer, Profile, ReplayMetrics } from "./types";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:8000";
+
+export class ApiError extends Error {
+  constructor(message: string, public status: number) { super(message); }
+}
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   let response: Response;
   try {
     response = await fetch(`${API_URL}${path}`, {
       ...init,
+      credentials: "include",
       headers: { "Content-Type": "application/json", ...init?.headers },
     });
   } catch {
@@ -20,12 +25,27 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     const message = Array.isArray(detail)
       ? detail.map(({ loc, msg }) => `${loc.slice(1).join(".")}: ${msg}`).join("; ")
       : detail;
-    throw new Error(message || `ECHO API request failed (${response.status}).`);
+    if (response.status === 401 && !path.startsWith("/api/auth/")) {
+      window.dispatchEvent(new Event("echo-session-expired"));
+    }
+    throw new ApiError(message || `ECHO API request failed (${response.status}).`, response.status);
   }
   return response.json() as Promise<T>;
 }
 
 export const api = {
+  authConfig: () => request<{ google_client_id: string | null; demo_enabled: boolean }>("/api/auth/config"),
+  profile: () => request<Profile>("/api/auth/me"),
+  challenge: () => request<{ nonce: string }>("/api/auth/google/challenge", { method: "POST" }),
+  googleLogin: (credential: string) => request<Profile>("/api/auth/google", {
+    method: "POST", body: JSON.stringify({ credential }),
+  }),
+  logout: () => request<{ signed_out: boolean }>("/api/auth/logout", { method: "POST" }),
+  organization: () => request<{ name: string; departments: Department[] }>("/api/organization"),
+  members: () => request<Profile[]>("/api/organization/members"),
+  documents: (view: "personal" | "department" | "organization") =>
+    request<MemoryDocument[]>(`/api/documents?view=${view}`),
+  document: (id: string) => request<MemoryDocument & {content: string}>(`/api/documents/${encodeURIComponent(id)}`),
   evaluate: (payload: EvaluateRequest) => request<Evaluation>("/api/guard/evaluate", {
     method: "POST",
     body: JSON.stringify(payload),

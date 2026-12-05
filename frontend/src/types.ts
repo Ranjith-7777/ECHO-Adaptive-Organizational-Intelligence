@@ -5,6 +5,7 @@ export interface Citation {
   title: string;
   locator: string;
   quote: string;
+  department?: string | null;
 }
 
 export interface EvaluateRequest {
@@ -33,6 +34,37 @@ export interface IngestRequest {
   environment?: string;
   resource?: string;
   share_with_provider?: boolean;
+  visibility?: Visibility;
+}
+
+export type Visibility = "PRIVATE" | "DEPARTMENT" | "ORGANIZATION";
+
+export interface Profile {
+  id: string;
+  display_name: string;
+  email?: string;
+  avatar_url?: string;
+  organization_name: string;
+  department_name: string;
+  department_id?: string;
+  role?: string;
+  mode: "google" | "demo";
+}
+
+export interface Department {
+  id: string;
+  name: string;
+  description: string;
+}
+
+export interface MemoryDocument {
+  id: string;
+  title: string;
+  project: string;
+  team: string;
+  visibility: Visibility;
+  owner_user_id: string | null;
+  source_type: string;
 }
 
 export interface PremiseRevision {

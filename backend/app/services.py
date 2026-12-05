@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from hashlib import sha256
 
 from .engine import ReasoningEngine
+from .auth import Identity, LEGACY
 from .evidence import normalize, verified_citation
 from .generation import (EXTRACTION_SCHEMA, Extraction, GeneratedAnswer, Support,
                          canonical_premise, extract, structured, supports_number)
@@ -43,6 +44,9 @@ PREMISE_PATTERNS = {
     "cloud.managed_services_allowed": (
         r"\bmanaged services? (?:are |is )?(?:now )?(allowed|permitted|prohibited|not allowed)\b",
     ),
+    "budget.monthly_cap": (
+        r"\b(?:monthly budget(?: cap)?|budget cap)\s*(?:is|was|of|:)?\s*\$?([\d,]+)\s*(?:USD(?:/month)?|per month)\b",
+    ),
 }
 
 CONNECTION_FAILURE = (
@@ -54,7 +58,8 @@ CONNECTION_FAILURE = (
 
 def source_citation(document: DocumentRecord, quote: str, start: int) -> Citation:
     return Citation(document_id=document.id, title=document.title,
-                    locator=f"Characters {start + 1}–{start + len(quote)}", quote=quote)
+                    locator=f"Characters {start + 1}–{start + len(quote)}", quote=quote,
+                    department=document.team if document.organization_id != LEGACY else None)
 
 
 def mechanism_evidence(document: DocumentRecord, providers: ProviderBundle) -> Citation | None:
@@ -71,12 +76,15 @@ def mechanism_evidence(document: DocumentRecord, providers: ProviderBundle) -> C
     return source_citation(document, quote, supported[quote])
 
 
-def ingest(store: MemoryStore, engine: ReasoningEngine, request: IngestRequest, providers: ProviderBundle) -> IngestResponse:
+def ingest(store: MemoryStore, engine: ReasoningEngine, request: IngestRequest, providers: ProviderBundle,
+           actor: Identity | None = None) -> IngestResponse:
     digest = sha256(request.content.encode()).hexdigest()
     metadata = request.model_dump(exclude={"content"})
     matches = [doc for doc in store.documents.values() if doc.content_hash == digest]
     for doc in matches:
-        if doc.model_dump(include=metadata.keys()) == metadata:
+        if doc.model_dump(include=metadata.keys()) == metadata and (
+            not actor or actor.organization_id == LEGACY or doc.owner_user_id == actor.name
+        ):
             return IngestResponse(document=doc, extracted_premises=[
                 item for item in store.premises if item.evidence and item.evidence.document_id == doc.id
             ], intelligence=[item for item in store.intelligence if any(c.document_id == doc.id for c in item.citations)],
@@ -86,23 +94,27 @@ def ingest(store: MemoryStore, engine: ReasoningEngine, request: IngestRequest, 
     analysis = None
     if request.share_with_provider and providers.llm_name != "disabled":
         analysis = Extraction.model_validate(cached) if cached else extract(providers.llm, request.content)
-    document = DocumentRecord(**request.model_dump(), content_hash=digest, extraction_version=version if analysis else None,
+    ownership = {"organization_id": actor.organization_id, "department_id": actor.department_id,
+                 "owner_user_id": actor.name if actor.organization_id != LEGACY else None} if actor else {}
+    document = DocumentRecord(**request.model_dump(), **ownership, content_hash=digest, extraction_version=version if analysis else None,
                               analysis=analysis.model_dump(mode="json") if analysis else None)
+    document.updated_at = document.uploaded_at
     store.documents[document.id] = document
     extracted: list[PremiseRevision] = []
     flagged: list[str] = []
-    scope = Scope(team=document.team, project=document.project,
+    scope = Scope(organization=document.organization_id if document.organization_id != LEGACY else "nexus",
+                  team=document.team, project=document.project,
                   service=request.service, environment=request.environment, resource=request.resource)
     for key, patterns in PREMISE_PATTERNS.items():
         if match := next((match for pattern in patterns
                           if (match := re.search(pattern, document.content, re.IGNORECASE))), None):
-            raw = match.group(1).lower()
+            raw = match.group(1).lower().replace(",", "")
             if raw.isdigit():
                 value: int | bool = int(raw)
             else:
                 value = raw in {"allowed", "permitted"}
             citation = source_citation(document, match.group(), match.start())
-            revision = PremiseRevision(key=key, value=value, unit=PREMISE_REGISTRY[key].unit,
+            revision = PremiseRevision(**ownership, key=key, value=value, unit=PREMISE_REGISTRY[key].unit,
                                        scope=scope, evidence=citation, valid_from=request.doc_date,
                                        known_at=document.uploaded_at)
             store.add_revision(revision)
@@ -122,7 +134,7 @@ def ingest(store: MemoryStore, engine: ReasoningEngine, request: IngestRequest, 
             citation = verified_citation(document, item.evidence_span)
             if citation is None:
                 continue
-            revision = PremiseRevision(key=key, value=value, unit=unit, scope=scope, evidence=citation,
+            revision = PremiseRevision(**ownership, key=key, value=value, unit=unit, scope=scope, evidence=citation,
                                        valid_from=request.doc_date, known_at=document.uploaded_at)
             store.add_revision(revision)
             extracted.append(revision)
@@ -134,7 +146,7 @@ def ingest(store: MemoryStore, engine: ReasoningEngine, request: IngestRequest, 
     if facts:
         citations = [verified_citation(document, fact.evidence_span) for fact in facts]
         failure = next((action.text for action in analysis.actions if action.role == "failed"), None)
-        exp = Experience(project=document.project, service=request.service or "", environment=request.environment,
+        exp = Experience(**ownership, project=document.project, service=request.service or "", environment=request.environment,
             event_date=datetime.combine(analysis.event_date, datetime.min.time(), timezone.utc) if analysis.event_date else None,
             known_at=document.uploaded_at, problem=analysis.problem.text if analysis.problem else None,
             root_cause=analysis.root_cause.text if analysis.root_cause else None, failed_action=failure,
@@ -144,7 +156,7 @@ def ingest(store: MemoryStore, engine: ReasoningEngine, request: IngestRequest, 
         store.experiences[exp.id] = exp
     elif mechanism:
         connection_premises = [revision for revision in extracted if revision.key != "cloud.managed_services_allowed"]
-        experience = Experience(
+        experience = Experience(**ownership,
             project=document.project, service=request.service or "", environment=request.environment,
             event_date=document.doc_date, known_at=document.uploaded_at,
             problem="Database connection exhaustion during scaling",
@@ -160,11 +172,14 @@ def ingest(store: MemoryStore, engine: ReasoningEngine, request: IngestRequest, 
             and re.search(r"\b(?:managed (?:database|service)|cloud migration)\b", document.content, re.I)
             and re.search(r"\breject\w*\b", document.content, re.I)):
         citation = policy.evidence or source_citation(document, document.content, 0)
-        alternative = RejectedAlternative(
+        cost = re.search(r"\b(?:costs?|estimated monthly cost(?: is)?)\s+\$?([\d,]+)\s*(?:USD/month|per month)",
+                         document.content, re.I)
+        alternative = RejectedAlternative(**ownership,
             id=f"alt_{document.id}", project=document.project,
             title="Move the database to a managed service",
             blocker_key=policy.key, blocker_operator=policy.operator,
             blocker_value=False, scope=scope, citation=citation,
+            estimated_cost=int(cost[1].replace(",", "")) if cost else None,
         )
         store.alternatives[alternative.id] = alternative
         identity = (policy.key, alternative.id, "alternative")
@@ -177,7 +192,7 @@ def ingest(store: MemoryStore, engine: ReasoningEngine, request: IngestRequest, 
     for phrase in re.findall(r"\b([a-z]+(?:\.[a-z_]+){1,3})\b", document.content.lower()):
         if phrase not in PREMISE_REGISTRY:
             flagged.append(phrase)
-    intelligence = [item for revision in extracted for item in engine.activation_for_revision(revision)]
+    intelligence = [item for revision in extracted for item in engine.activation_for_revision(revision)] if document.organization_id == LEGACY else []
     index_document(store, document, providers.embedder)
     return IngestResponse(document=document, extracted_premises=extracted, intelligence=intelligence,
                           flagged_new_registry_keys=sorted(set(flagged)),

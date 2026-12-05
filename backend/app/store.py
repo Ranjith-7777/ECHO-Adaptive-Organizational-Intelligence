@@ -20,6 +20,7 @@ class MemoryStore:
 
     def __init__(self) -> None:
         self.lock = RLock()
+        self.organization_id = "legacy-demo"
         self.documents: dict[str, DocumentRecord] = {}
         self.experiences: dict[str, Experience] = {}
         self.premises: list[PremiseRevision] = []
@@ -39,7 +40,14 @@ class MemoryStore:
             if current:
                 old_doc = self.documents.get(current.evidence.document_id) if current.evidence else None
                 new_doc = self.documents.get(revision.evidence.document_id) if revision.evidence else None
-                if old_doc is None or new_doc is None or set(old_doc.access_roles) == set(new_doc.access_roles):
+                if old_doc is None or new_doc is None or (
+                    old_doc.organization_id == new_doc.organization_id
+                    and set(old_doc.access_roles) == set(new_doc.access_roles)
+                    and old_doc.visibility == new_doc.visibility
+                    and (old_doc.visibility == "ORGANIZATION"
+                         or old_doc.visibility == "PRIVATE" and old_doc.owner_user_id == new_doc.owner_user_id
+                         or old_doc.visibility == "DEPARTMENT" and old_doc.department_id == new_doc.department_id)
+                ):
                     revision.supersedes_id = current.id
             self.premises.append(revision)
             return revision

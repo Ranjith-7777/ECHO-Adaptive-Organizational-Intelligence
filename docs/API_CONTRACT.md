@@ -37,7 +37,9 @@ Set `ECHO_LLM_PROVIDER=openai_compatible`, `ECHO_LLM_MODEL` to a model available
 
 Hosted semantic retrieval uses `ECHO_EMBEDDING_PROVIDER=openai_compatible`, `ECHO_EMBEDDING_MODEL`, `ECHO_EMBEDDING_BASE_URL`, `ECHO_EMBEDDING_DIMENSIONS`, and optionally `ECHO_EMBEDDING_API_KEY_ENV`. The endpoint must support `POST /embeddings` with the configured model and dimension. The additive table stores problem and action representations by model and dimension. To backfill provider-approved documents, run `python -m app.backfill_embeddings DOC_ID ...` from `backend` with the database and provider configuration exported. When semantic retrieval is unavailable, Ask uses keyword overlap and a 256-dimensional hash vector.
 
-Development without a member token uses a shared local demo identity. For API access with server-issued roles, set unique `ECHO_DEMO_MEMBER_TOKEN` and `ECHO_DEMO_REVIEWER_TOKEN` values and send the corresponding bearer token. The browser demo uses the local identity. Deploy behind a trusted gateway or add browser sign-in before enabling hosted access. Reviewer-only documents must use `access_roles: ["reviewer"]`.
+Google-authenticated requests use a PostgreSQL-backed session cookie. The API binds organization, department, role and ownership from that session. Configuration and identity routes live under `/api/auth`. Organization and member endpoints live under `/api/organization`. The documents and intelligence endpoints expose authorized views. See [organization setup](ORGANIZATION.md).
+
+An isolated legacy identity is available only with explicit `ECHO_DEMO_ENABLED=true` in development and no Google client ID. The optional demo bearer tokens apply only there. Google-authenticated users use document visibility instead of legacy `access_roles`.
 
 Compose binds the API and browser to loopback by default. If ports 8000 or 5173 are occupied, set `ECHO_API_PORT` and `ECHO_WEB_PORT` before running `docker compose up -d --build`. Compose updates the browser's baked-in API URL and the API's CORS origins together.
 
