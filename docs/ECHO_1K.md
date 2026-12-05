@@ -290,8 +290,8 @@ Output paths must be new. Candidate freezing requires a complete qualifying
 development report with matching prediction bytes. Independent evaluation
 requires that manifest, the same source bytes and local Ollama model digest,
 and an explicit held-out evaluation flag. On Windows, use a checkout that
-preserves the recorded source line endings. The independent command is
-prepared for a separate run and was not used during development.
+preserves the recorded source line endings. The command below was used for
+the separately authorized independent evaluation after freezing.
 
 | Full development metric | Previous D | No examples | Reviewed originals | Adaption export |
 | --- | ---: | ---: | ---: | ---: |
@@ -319,7 +319,7 @@ and mismatched clocks or operating conditions. The failure misses pair an
 observed action with a consequence through coordination or juxtaposition
 rather than an explicit causal marker the verifier accepts. The thresholds
 were met on the same synthetic development set used to refine the rules.
-Independent performance and triple argument boundaries remain unverified.
+Triple argument boundaries have no independent gold annotations.
 
 The [frozen no-example manifest](../scripts/adaption/echo1k_relationship_candidate.json)
 records the source, prompt, model and development-report hashes. Manifest SHA-256
@@ -327,13 +327,65 @@ is `61e89fc8a2e43a366a5a7081384c05958dc3fd86a6080922f29d6d1b367f5ede`.
 The development prediction SHA-256 is
 `158b8301df541484245a7d440c34a21a6be787061209dad59700bc0d87d5cbf4`.
 
-When explicitly authorized to run the independent benchmark, execute from the
-repository root:
+Run the independent benchmark only with explicit authorization. The authorized
+run used the following command from the repository root:
 
 ```powershell
 $env:PYTHONPATH='backend'
 .\.venv\Scripts\python.exe scripts/adaption/benchmark_relationships.py independent --candidate scripts/adaption/echo1k_relationship_candidate.json --output scripts/adaption/output/echo1k-v1/relationship-independent --approve-frozen-test
 ```
+
+### Independent results
+
+The frozen candidate completed all 60 held-out cases. The manifest, model,
+sources, prompts and split matched before and after execution. The two cohorts
+each contain 45 positive cases and 15 negative controls.
+
+| Metric | Development | Independent |
+| --- | ---: | ---: |
+| Exact evidence TP / FP / FN | 76 / 0 / 7 | 56 / 2 / 28 |
+| Evidence precision | 100.0% | 96.6% |
+| Evidence recall | 91.6% | 66.7% |
+| Evidence F1 | 0.956 | 0.789 |
+| Grounded premise F1 | 1.000 | 0.875 |
+| Grounded premise TP / FP / FN | 9 / 0 / 0 | 7 / 0 / 2 |
+| Dependency recovery | 11/11 | 8/12 |
+| Event-date recovery | 9/9 | 6/9 |
+| Correct negative abstentions | 15/15 | 15/15 |
+| Positive cases with at least one exact hit | 43/45 | 27/45 |
+| Median / p95 local latency | 1.50 / 2.61 s | 1.42 / 2.57 s |
+
+| Mechanism | Independent TP / FP / FN | Precision | Recall | Development F1 | Independent F1 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Antibody | 2 / 0 / 7 | 100.0% | 22.2% | 0.875 | 0.364 |
+| Rewind | 25 / 0 / 2 | 100.0% | 92.6% | 1.000 | 0.962 |
+| Butterfly | 8 / 0 / 4 | 100.0% | 66.7% | 1.000 | 0.800 |
+| Bridge | 19 / 0 / 8 | 100.0% | 70.4% | 0.898 | 0.826 |
+| Blindspot | 2 / 2 / 7 | 50.0% | 22.2% | 1.000 | 0.308 |
+
+Discovery selected 87 of 93 exact gold spans, including every missed critical
+evidence item. The main losses came after discovery. Exact failure wording in
+the new domains often fell outside the causal verifier. Requirement detection
+missed obligations expressed as conditional handoffs and “the record must
+show” clauses. Dependency rules missed alternate gate names, and both premise
+misses used the wording “approved workload estimate” with an explicit request
+rate. The date parser found all three missing dates, but the extractor had
+no companion finding to admit on those cases. Both evidence false positives
+were backup proposals recorded as failed actions. Literal source checks
+reported zero unsupported claims out of 64, which does not measure semantic
+role correctness. All 60 outputs were schema-valid and no provider call failed.
+
+The result retains precision and negative abstention on these synthetic
+domains. Recall fell by 24.9 percentage points and positive-case coverage fell
+from 95.6% to 60.0%. The development targets for recall and F1 did not carry
+over to the independent split. The candidate remains experimental and
+unpromoted. The existing Replay dashboard serves this aggregate as a recorded
+result, separate from the 13-scenario EGER benchmark.
+
+Independent report SHA-256:
+`4a2009fe67d7f66d54702211abc0639ea0b4e2bb74b7537ed7e47d123c07aca0`.
+Predictions SHA-256:
+`9aab7ea0a25fd7f32bf7217deb27017cf83f9d0bc276b27ff45917a4b848f9ed`.
 
 ## Registry and rollback
 

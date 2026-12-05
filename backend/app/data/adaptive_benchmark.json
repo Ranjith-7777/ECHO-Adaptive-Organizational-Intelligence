@@ -1,294 +1,563 @@
 {
-  "test_sha256": "33fd2f9b56381c63400689fa80b3db24afedd61b925de612c73d48f7d13f8c1f",
-  "cases": 15,
+  "test_sha256": "ccd0c205fef18892161300c202e316276b3e9bc63c0ab0cdde5d45a53f21e9e5",
+  "cases": 60,
   "model": "qwen3:4b-instruct-2507-q4_K_M",
-  "decoding": "Ollama JSON mode, temperature 0, maximum 2400 output tokens",
-  "predictions_sha256": "f2c0a7e8d2ee3c4ead57cff6dead19ce4bb9e141fc28b2a58a66e2f93ac39c39",
-  "pack_sha256": "49374917b9fbeade3008cf7f49417e6c62687409f6ccc7155c27de63e01f08dc",
+  "decoding": "Frozen ECHO-1K relationship extractor, no examples, Ollama JSON mode, temperature 0, maximum 2400 output tokens. Offline experimental result.",
+  "predictions_sha256": "9aab7ea0a25fd7f32bf7217deb27017cf83f9d0bc276b27ff45917a4b848f9ed",
+  "pack_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+  "frozen_candidate_sha256": "61e89fc8a2e43a366a5a7081384c05958dc3fd86a6080922f29d6d1b367f5ede",
+  "independent_report_sha256": "4a2009fe67d7f66d54702211abc0639ea0b4e2bb74b7537ed7e47d123c07aca0",
+  "development_report_sha256": "21308066b466bd8d418b9892891b90a741fa2ca672dd236dd29bff80f5977f42",
+  "model_digest": "0edcdef34593eac1aa2be9c7d06c432dcf81945adca5eca2f27662c18f168ba0",
   "arms": {
-    "A": {
-      "name": "Original, no examples",
-      "examples": 15,
-      "schema_valid_rows": 15,
-      "fully_grounded_rows": 14,
-      "canonical_valid_rows": 11,
-      "true_abstentions": 2,
-      "negative_rows": 5,
+    "R": {
+      "name": "Frozen relationship extractor (experimental)",
+      "examples": 60,
+      "schema_valid_rows": 60,
+      "fully_grounded_rows": 60,
+      "canonical_valid_rows": 60,
+      "true_abstentions": 15,
+      "negative_rows": 15,
       "critical_evidence": {
-        "tp": 3,
-        "fp": 15,
-        "fn": 10,
-        "precision": 0.16666666666666666,
-        "recall": 0.23076923076923078,
-        "f1": 0.1935483870967742
+        "tp": 56,
+        "fp": 2,
+        "fn": 28,
+        "precision": 0.9655172413793104,
+        "recall": 0.6666666666666666,
+        "f1": 0.7887323943661971
       },
       "canonical_premise": {
-        "tp": 4,
-        "fp": 13,
-        "fn": 0,
-        "precision": 0.23529411764705882,
-        "recall": 1.0,
-        "f1": 0.38095238095238093
-      },
-      "evidence_by_mechanism": {
-        "antibody": {
-          "tp": 1,
-          "fp": 0,
-          "fn": 1,
-          "precision": 1.0,
-          "recall": 0.5,
-          "f1": 0.6666666666666666
-        },
-        "rewind": {
-          "tp": 1,
-          "fp": 2,
-          "fn": 1,
-          "precision": 0.3333333333333333,
-          "recall": 0.5,
-          "f1": 0.4
-        },
-        "butterfly": {
-          "tp": 1,
-          "fp": 0,
-          "fn": 1,
-          "precision": 1.0,
-          "recall": 0.5,
-          "f1": 0.6666666666666666
-        },
-        "bridge": {
-          "tp": 0,
-          "fp": 10,
-          "fn": 5,
-          "precision": 0.0,
-          "recall": 0.0,
-          "f1": 0.0
-        },
-        "blindspot": {
-          "tp": 0,
-          "fp": 3,
-          "fn": 2,
-          "precision": 0.0,
-          "recall": 0.0,
-          "f1": 0.0
-        }
-      },
-      "median_latency_ms": 2517,
-      "cases_with_examples": 0,
-      "raw_schema_valid_rows": 15,
-      "fallback_rows": 0
-    },
-    "B": {
-      "name": "Reviewed original examples",
-      "examples": 15,
-      "schema_valid_rows": 15,
-      "fully_grounded_rows": 15,
-      "canonical_valid_rows": 12,
-      "true_abstentions": 3,
-      "negative_rows": 5,
-      "critical_evidence": {
-        "tp": 9,
-        "fp": 6,
-        "fn": 4,
-        "precision": 0.6,
-        "recall": 0.6923076923076923,
-        "f1": 0.6428571428571429
-      },
-      "canonical_premise": {
-        "tp": 4,
-        "fp": 5,
-        "fn": 0,
-        "precision": 0.4444444444444444,
-        "recall": 1.0,
-        "f1": 0.6153846153846154
-      },
-      "evidence_by_mechanism": {
-        "antibody": {
-          "tp": 1,
-          "fp": 0,
-          "fn": 1,
-          "precision": 1.0,
-          "recall": 0.5,
-          "f1": 0.6666666666666666
-        },
-        "rewind": {
-          "tp": 2,
-          "fp": 1,
-          "fn": 0,
-          "precision": 0.6666666666666666,
-          "recall": 1.0,
-          "f1": 0.8
-        },
-        "butterfly": {
-          "tp": 2,
-          "fp": 0,
-          "fn": 0,
-          "precision": 1.0,
-          "recall": 1.0,
-          "f1": 1.0
-        },
-        "bridge": {
-          "tp": 2,
-          "fp": 2,
-          "fn": 3,
-          "precision": 0.5,
-          "recall": 0.4,
-          "f1": 0.4444444444444444
-        },
-        "blindspot": {
-          "tp": 2,
-          "fp": 3,
-          "fn": 0,
-          "precision": 0.4,
-          "recall": 1.0,
-          "f1": 0.5714285714285714
-        }
-      },
-      "median_latency_ms": 2453,
-      "cases_with_examples": 14,
-      "raw_schema_valid_rows": 15,
-      "fallback_rows": 0
-    },
-    "C": {
-      "name": "Adaption export examples",
-      "examples": 15,
-      "schema_valid_rows": 14,
-      "fully_grounded_rows": 14,
-      "canonical_valid_rows": 12,
-      "true_abstentions": 3,
-      "negative_rows": 5,
-      "critical_evidence": {
         "tp": 7,
-        "fp": 4,
-        "fn": 6,
-        "precision": 0.6363636363636364,
-        "recall": 0.5384615384615384,
-        "f1": 0.5833333333333334
-      },
-      "canonical_premise": {
-        "tp": 4,
-        "fp": 3,
-        "fn": 0,
-        "precision": 0.5714285714285714,
-        "recall": 1.0,
-        "f1": 0.7272727272727273
+        "fp": 0,
+        "fn": 2,
+        "precision": 1,
+        "recall": 0.7777777777777778,
+        "f1": 0.875
       },
       "evidence_by_mechanism": {
         "antibody": {
-          "tp": 1,
+          "tp": 2,
           "fp": 0,
-          "fn": 1,
-          "precision": 1.0,
-          "recall": 0.5,
-          "f1": 0.6666666666666666
+          "fn": 7,
+          "precision": 1,
+          "recall": 0.2222222222222222,
+          "f1": 0.36363636363636365
         },
         "rewind": {
-          "tp": 2,
-          "fp": 1,
-          "fn": 0,
-          "precision": 0.6666666666666666,
-          "recall": 1.0,
+          "tp": 25,
+          "fp": 0,
+          "fn": 2,
+          "precision": 1,
+          "recall": 0.9259259259259259,
+          "f1": 0.9615384615384616
+        },
+        "butterfly": {
+          "tp": 8,
+          "fp": 0,
+          "fn": 4,
+          "precision": 1,
+          "recall": 0.6666666666666666,
           "f1": 0.8
         },
-        "butterfly": {
-          "tp": 2,
-          "fp": 0,
-          "fn": 0,
-          "precision": 1.0,
-          "recall": 1.0,
-          "f1": 1.0
-        },
         "bridge": {
-          "tp": 0,
+          "tp": 19,
           "fp": 0,
-          "fn": 5,
-          "precision": null,
-          "recall": 0.0,
-          "f1": 0.0
+          "fn": 8,
+          "precision": 1,
+          "recall": 0.7037037037037037,
+          "f1": 0.8260869565217391
         },
         "blindspot": {
           "tp": 2,
+          "fp": 2,
+          "fn": 7,
+          "precision": 0.5,
+          "recall": 0.2222222222222222,
+          "f1": 0.3076923076923077
+        },
+        "negative": {
+          "tp": 0,
+          "fp": 0,
+          "fn": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        }
+      },
+      "median_latency_ms": 1420,
+      "cases_with_examples": 0,
+      "raw_schema_valid_rows": 60,
+      "provider_failures": 0,
+      "fallback_rows": 0,
+      "unsupported_claims": 0,
+      "measurable_claims": 64,
+      "unsupported_claim_rate": 0,
+      "emitted_unsupported_claims": 0,
+      "emitted_measurable_claims": 64,
+      "emitted_unsupported_claim_rate": 0,
+      "abstentions": 31,
+      "abstentions_without_fallback": 31,
+      "true_abstentions_without_fallback": 15,
+      "abstention_precision": 0.4838709677419355,
+      "abstention_recall": 1,
+      "positive_critical_claim_coverage": 0.6444444444444445,
+      "positive_exact_match_coverage": 0.6,
+      "grounded_nonempty_rows": 29,
+      "abstention_decision_accuracy": 0.7333333333333333,
+      "label_set_accuracy_on_emitted_or_gold_spans": {
+        "correct": 62,
+        "total": 95
+      },
+      "label_set_accuracy_on_shared_spans": {
+        "correct": 62,
+        "total": 62
+      },
+      "label_set_accuracy_on_discovered_spans": {
+        "correct": 94,
+        "total": 125
+      },
+      "discovery": {
+        "candidates": 125,
+        "matched_gold_spans": 87,
+        "gold_spans": 93
+      },
+      "gold_spans_without_output": 31,
+      "overclassified_spans": 2,
+      "wrong_label_sets_on_shared_spans": 0,
+      "discovered_gold_spans_without_output": 29,
+      "per_category": {
+        "actions:failed": {
+          "tp": 0,
+          "fp": 2,
+          "fn": 0,
+          "precision": 0,
+          "recall": null,
+          "f1": 0
+        },
+        "actions:rejected": {
+          "tp": 9,
+          "fp": 0,
+          "fn": 0,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1
+        },
+        "dependencies": {
+          "tp": 8,
+          "fp": 0,
+          "fn": 4,
+          "precision": 1,
+          "recall": 0.6666666666666666,
+          "f1": 0.8
+        },
+        "event_date": {
+          "tp": 6,
+          "fp": 0,
+          "fn": 3,
+          "precision": 1,
+          "recall": 0.6666666666666666,
+          "f1": 0.8
+        },
+        "failure_mechanism": {
+          "tp": 2,
+          "fp": 0,
+          "fn": 7,
+          "precision": 1,
+          "recall": 0.2222222222222222,
+          "f1": 0.36363636363636365
+        },
+        "operating_context": {
+          "tp": 3,
+          "fp": 0,
+          "fn": 6,
+          "precision": 1,
+          "recall": 0.3333333333333333,
+          "f1": 0.5
+        },
+        "preconditions": {
+          "tp": 17,
+          "fp": 0,
+          "fn": 1,
+          "precision": 1,
+          "recall": 0.9444444444444444,
+          "f1": 0.9714285714285714
+        },
+        "premises": {
+          "tp": 7,
+          "fp": 0,
+          "fn": 2,
+          "precision": 1,
+          "recall": 0.7777777777777778,
+          "f1": 0.875
+        },
+        "requirements": {
+          "tp": 2,
+          "fp": 0,
+          "fn": 7,
+          "precision": 1,
+          "recall": 0.2222222222222222,
+          "f1": 0.36363636363636365
+        },
+        "solution_mechanism": {
+          "tp": 8,
+          "fp": 0,
+          "fn": 1,
+          "precision": 1,
+          "recall": 0.8888888888888888,
+          "f1": 0.9411764705882353
+        }
+      },
+      "p95_latency_ms": 2569.9,
+      "verification_rejections": {
+        "no_transfer_context": 9,
+        "informal_or_unapproved_proposal": 4,
+        "after_cutoff": 2
+      },
+      "relationships": {
+        "emitted": {
+          "transfer_requires": 17,
+          "depends_on": 8,
+          "enabled_outcome": 8,
+          "obligates": 2
+        },
+        "literal_source_supported": 35,
+        "total": 35
+      }
+    }
+  },
+  "development_reference": {
+    "description": "Same frozen no-example configuration on the 60-case development split.",
+    "split_sha256": "b4ae71ad1f79fa0661585a85ed6f936340bb08dfde1d089487d691fa4fa9374e",
+    "critical_evidence": {
+      "tp": 76,
+      "fp": 0,
+      "fn": 7,
+      "precision": 1,
+      "recall": 0.9156626506024096,
+      "f1": 0.9559748427672956
+    },
+    "canonical_premise": {
+      "tp": 9,
+      "fp": 0,
+      "fn": 0,
+      "precision": 1,
+      "recall": 1,
+      "f1": 1
+    },
+    "dependencies": {
+      "tp": 11,
+      "fp": 0,
+      "fn": 0,
+      "precision": 1,
+      "recall": 1,
+      "f1": 1
+    },
+    "event_date": {
+      "tp": 9,
+      "fp": 0,
+      "fn": 0,
+      "precision": 1,
+      "recall": 1,
+      "f1": 1
+    },
+    "true_abstentions": 15,
+    "negative_rows": 15,
+    "positive_exact_match_coverage": 0.9555555555555556,
+    "median_latency_ms": 1501,
+    "p95_latency_ms": 2613.6
+  },
+  "historical_15_case_comparison": {
+    "test_sha256": "33fd2f9b56381c63400689fa80b3db24afedd61b925de612c73d48f7d13f8c1f",
+    "cases": 15,
+    "model": "qwen3:4b-instruct-2507-q4_K_M",
+    "decoding": "Ollama JSON mode, temperature 0, maximum 2400 output tokens",
+    "predictions_sha256": "f2c0a7e8d2ee3c4ead57cff6dead19ce4bb9e141fc28b2a58a66e2f93ac39c39",
+    "pack_sha256": "49374917b9fbeade3008cf7f49417e6c62687409f6ccc7155c27de63e01f08dc",
+    "arms": {
+      "A": {
+        "name": "Original, no examples",
+        "examples": 15,
+        "schema_valid_rows": 15,
+        "fully_grounded_rows": 14,
+        "canonical_valid_rows": 11,
+        "true_abstentions": 2,
+        "negative_rows": 5,
+        "critical_evidence": {
+          "tp": 3,
+          "fp": 15,
+          "fn": 10,
+          "precision": 0.16666666666666666,
+          "recall": 0.23076923076923078,
+          "f1": 0.1935483870967742
+        },
+        "canonical_premise": {
+          "tp": 4,
+          "fp": 13,
+          "fn": 0,
+          "precision": 0.23529411764705882,
+          "recall": 1,
+          "f1": 0.38095238095238093
+        },
+        "evidence_by_mechanism": {
+          "antibody": {
+            "tp": 1,
+            "fp": 0,
+            "fn": 1,
+            "precision": 1,
+            "recall": 0.5,
+            "f1": 0.6666666666666666
+          },
+          "rewind": {
+            "tp": 1,
+            "fp": 2,
+            "fn": 1,
+            "precision": 0.3333333333333333,
+            "recall": 0.5,
+            "f1": 0.4
+          },
+          "butterfly": {
+            "tp": 1,
+            "fp": 0,
+            "fn": 1,
+            "precision": 1,
+            "recall": 0.5,
+            "f1": 0.6666666666666666
+          },
+          "bridge": {
+            "tp": 0,
+            "fp": 10,
+            "fn": 5,
+            "precision": 0,
+            "recall": 0,
+            "f1": 0
+          },
+          "blindspot": {
+            "tp": 0,
+            "fp": 3,
+            "fn": 2,
+            "precision": 0,
+            "recall": 0,
+            "f1": 0
+          }
+        },
+        "median_latency_ms": 2517,
+        "cases_with_examples": 0,
+        "raw_schema_valid_rows": 15,
+        "fallback_rows": 0
+      },
+      "B": {
+        "name": "Reviewed original examples",
+        "examples": 15,
+        "schema_valid_rows": 15,
+        "fully_grounded_rows": 15,
+        "canonical_valid_rows": 12,
+        "true_abstentions": 3,
+        "negative_rows": 5,
+        "critical_evidence": {
+          "tp": 9,
+          "fp": 6,
+          "fn": 4,
+          "precision": 0.6,
+          "recall": 0.6923076923076923,
+          "f1": 0.6428571428571429
+        },
+        "canonical_premise": {
+          "tp": 4,
+          "fp": 5,
+          "fn": 0,
+          "precision": 0.4444444444444444,
+          "recall": 1,
+          "f1": 0.6153846153846154
+        },
+        "evidence_by_mechanism": {
+          "antibody": {
+            "tp": 1,
+            "fp": 0,
+            "fn": 1,
+            "precision": 1,
+            "recall": 0.5,
+            "f1": 0.6666666666666666
+          },
+          "rewind": {
+            "tp": 2,
+            "fp": 1,
+            "fn": 0,
+            "precision": 0.6666666666666666,
+            "recall": 1,
+            "f1": 0.8
+          },
+          "butterfly": {
+            "tp": 2,
+            "fp": 0,
+            "fn": 0,
+            "precision": 1,
+            "recall": 1,
+            "f1": 1
+          },
+          "bridge": {
+            "tp": 2,
+            "fp": 2,
+            "fn": 3,
+            "precision": 0.5,
+            "recall": 0.4,
+            "f1": 0.4444444444444444
+          },
+          "blindspot": {
+            "tp": 2,
+            "fp": 3,
+            "fn": 0,
+            "precision": 0.4,
+            "recall": 1,
+            "f1": 0.5714285714285714
+          }
+        },
+        "median_latency_ms": 2453,
+        "cases_with_examples": 14,
+        "raw_schema_valid_rows": 15,
+        "fallback_rows": 0
+      },
+      "C": {
+        "name": "Adaption export examples",
+        "examples": 15,
+        "schema_valid_rows": 14,
+        "fully_grounded_rows": 14,
+        "canonical_valid_rows": 12,
+        "true_abstentions": 3,
+        "negative_rows": 5,
+        "critical_evidence": {
+          "tp": 7,
+          "fp": 4,
+          "fn": 6,
+          "precision": 0.6363636363636364,
+          "recall": 0.5384615384615384,
+          "f1": 0.5833333333333334
+        },
+        "canonical_premise": {
+          "tp": 4,
           "fp": 3,
           "fn": 0,
-          "precision": 0.4,
-          "recall": 1.0,
-          "f1": 0.5714285714285714
-        }
-      },
-      "median_latency_ms": 2280,
-      "cases_with_examples": 14,
-      "raw_schema_valid_rows": 14,
-      "fallback_rows": 0
-    },
-    "D": {
-      "name": "Selective extraction with fallback",
-      "examples": 15,
-      "schema_valid_rows": 15,
-      "fully_grounded_rows": 15,
-      "canonical_valid_rows": 15,
-      "true_abstentions": 5,
-      "negative_rows": 5,
-      "critical_evidence": {
-        "tp": 6,
-        "fp": 0,
-        "fn": 7,
-        "precision": 1.0,
-        "recall": 0.46153846153846156,
-        "f1": 0.631578947368421
-      },
-      "canonical_premise": {
-        "tp": 4,
-        "fp": 0,
-        "fn": 0,
-        "precision": 1.0,
-        "recall": 1.0,
-        "f1": 1.0
-      },
-      "evidence_by_mechanism": {
-        "antibody": {
-          "tp": 1,
-          "fp": 0,
-          "fn": 1,
-          "precision": 1.0,
-          "recall": 0.5,
-          "f1": 0.6666666666666666
+          "precision": 0.5714285714285714,
+          "recall": 1,
+          "f1": 0.7272727272727273
         },
-        "rewind": {
-          "tp": 2,
+        "evidence_by_mechanism": {
+          "antibody": {
+            "tp": 1,
+            "fp": 0,
+            "fn": 1,
+            "precision": 1,
+            "recall": 0.5,
+            "f1": 0.6666666666666666
+          },
+          "rewind": {
+            "tp": 2,
+            "fp": 1,
+            "fn": 0,
+            "precision": 0.6666666666666666,
+            "recall": 1,
+            "f1": 0.8
+          },
+          "butterfly": {
+            "tp": 2,
+            "fp": 0,
+            "fn": 0,
+            "precision": 1,
+            "recall": 1,
+            "f1": 1
+          },
+          "bridge": {
+            "tp": 0,
+            "fp": 0,
+            "fn": 5,
+            "precision": null,
+            "recall": 0,
+            "f1": 0
+          },
+          "blindspot": {
+            "tp": 2,
+            "fp": 3,
+            "fn": 0,
+            "precision": 0.4,
+            "recall": 1,
+            "f1": 0.5714285714285714
+          }
+        },
+        "median_latency_ms": 2280,
+        "cases_with_examples": 14,
+        "raw_schema_valid_rows": 14,
+        "fallback_rows": 0
+      },
+      "D": {
+        "name": "Selective extraction with fallback",
+        "examples": 15,
+        "schema_valid_rows": 15,
+        "fully_grounded_rows": 15,
+        "canonical_valid_rows": 15,
+        "true_abstentions": 5,
+        "negative_rows": 5,
+        "critical_evidence": {
+          "tp": 6,
+          "fp": 0,
+          "fn": 7,
+          "precision": 1,
+          "recall": 0.46153846153846156,
+          "f1": 0.631578947368421
+        },
+        "canonical_premise": {
+          "tp": 4,
           "fp": 0,
           "fn": 0,
-          "precision": 1.0,
-          "recall": 1.0,
-          "f1": 1.0
+          "precision": 1,
+          "recall": 1,
+          "f1": 1
         },
-        "butterfly": {
-          "tp": 1,
-          "fp": 0,
-          "fn": 1,
-          "precision": 1.0,
-          "recall": 0.5,
-          "f1": 0.6666666666666666
+        "evidence_by_mechanism": {
+          "antibody": {
+            "tp": 1,
+            "fp": 0,
+            "fn": 1,
+            "precision": 1,
+            "recall": 0.5,
+            "f1": 0.6666666666666666
+          },
+          "rewind": {
+            "tp": 2,
+            "fp": 0,
+            "fn": 0,
+            "precision": 1,
+            "recall": 1,
+            "f1": 1
+          },
+          "butterfly": {
+            "tp": 1,
+            "fp": 0,
+            "fn": 1,
+            "precision": 1,
+            "recall": 0.5,
+            "f1": 0.6666666666666666
+          },
+          "bridge": {
+            "tp": 0,
+            "fp": 0,
+            "fn": 5,
+            "precision": null,
+            "recall": 0,
+            "f1": 0
+          },
+          "blindspot": {
+            "tp": 2,
+            "fp": 0,
+            "fn": 0,
+            "precision": 1,
+            "recall": 1,
+            "f1": 1
+          }
         },
-        "bridge": {
-          "tp": 0,
-          "fp": 0,
-          "fn": 5,
-          "precision": null,
-          "recall": 0.0,
-          "f1": 0.0
-        },
-        "blindspot": {
-          "tp": 2,
-          "fp": 0,
-          "fn": 0,
-          "precision": 1.0,
-          "recall": 1.0,
-          "f1": 1.0
-        }
-      },
-      "median_latency_ms": 1939,
-      "cases_with_examples": 14,
-      "raw_schema_valid_rows": 15,
-      "fallback_rows": 0
+        "median_latency_ms": 1939,
+        "cases_with_examples": 14,
+        "raw_schema_valid_rows": 15,
+        "fallback_rows": 0
+      }
     }
   }
 }

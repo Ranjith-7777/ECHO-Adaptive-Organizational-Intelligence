@@ -33,12 +33,10 @@ Each mechanism had 100% precision, recall and F1 on those specific cases. The be
 
 The submission run passed 32 backend tests with disposable PostgreSQL/pgvector and live local Ollama, plus 8 frontend tests. Vite and both Docker images built successfully. The browser walkthrough verified all four synthetic identities, source evidence, and the highlighted three-edge Butterfly path. The local Replay container returned the same benchmark counts over HTTP. These checks do not verify Cloud Run IAM or real Google sign-in.
 
-The latest regression run passed 39 backend tests with PostgreSQL/pgvector and
-live local Ollama, 10 frontend tests, and 20 Adaption tooling tests. Both demo
-images rebuilt, the web shell and bundle returned HTTP 200, and the API importer
-verified all five alerts across the four demo identities and a silent negative
-control. The private Replay entry point reproduced the same scores in the API
-image.
+The previously verified demo rebuilt both images, served the web shell and
+bundle, and demonstrated all five alerts across the four demo identities and
+a silent negative control. The private Replay entry point reproduced the
+13-scenario scores in the API image.
 
 ## Hosted submission
 
@@ -51,10 +49,16 @@ the database, secrets, images, allowed origins and Google Sign-In configuration.
 
 ## Experimental research
 
-[ECHO-1K](ECHO_1K.md) prepares a synthetic training corpus, a local extraction comparison,
-and an approval-gated AutoScientist workflow. Development results assess extraction in
-isolation. Indexed citations recovered evidence from the over-abstaining profile.
-Low evidence precision and missing premises remain experimental issues. The
-frozen test, trained-checkpoint comparison and promotion remain pending.
-The demo and hosted Replay use deterministic processing and are ready to verify
-independently of the experiment.
+[ECHO-1K](ECHO_1K.md#independent-results) evaluates evidence extraction in
+isolation. On the authorized 60-case frozen test, the no-example relationship
+extractor measured **96.6% precision, 66.7% recall and 0.789 evidence F1**
+(56 TP, 2 FP and 28 FN), versus 0.956 F1 on development. Grounded premise F1
+was 0.875. It recovered 8 of 12 dependencies and 6 of 9 event dates, correctly
+abstained on all 15 negative controls and found an exact hit on 27 of 45
+positive cases. Antibody and Blindspot were the largest recall gaps. Median
+local latency was 1.42 s and p95 was 2.57 s.
+
+Replay’s Adaptive Intelligence panel displays the recorded independent
+aggregate. The result is experimental and the extractor remains unpromoted.
+The 13-scenario deterministic Replay and hosted submission are separate
+from the extraction study. Trained-checkpoint evaluation remains pending.
