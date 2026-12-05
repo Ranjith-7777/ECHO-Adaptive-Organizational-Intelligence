@@ -239,6 +239,102 @@ nine synthetic premises in this development split. Same-key value ambiguity,
 implicit resource references and dates that refer to planned follow-up remain
 limitations. Keep D experimental while these findings are unresolved.
 
+## Relationship-aware development experiment
+
+Stage 1 indexes literal excerpts and combines model discovery with explicit
+relationship and event-date proposals. Stage 2 accepts only source-supported
+subject–relation–object triples and retains the prior deterministic premise
+parser. The four relations distinguish a downstream dependency, a condition
+on transfer or reconsideration, an explicit obligation, and an intervention
+that produced an observed benefit. The experimental prediction log stores the
+arguments and their containing quote. The established Extraction schema and
+scorer still measure evidence, so a triple with literal text can still be
+wrong semantically. There are no independently adjudicated gold triples for
+scoring argument boundaries.
+
+The temporal pass looks for an explicit completed event and exactly one ISO
+date within the source excerpt. It checks the document cutoff and excludes
+deadline, planned and effective-date language. It emits an event date only
+with another accepted finding and with an unambiguous date among proposals.
+Document scopes and premises use the existing scoped validators.
+
+The audit of the previous D run reconciled all 20 false-positive evidence
+signatures. Sixteen used an exact gold excerpt with a wrong or additional
+label, and four used non-target excerpts. The audit command writes the
+individual case IDs, literal excerpts, offsets and matching gold labels.
+
+| Previous false-positive label | Count | Audit finding |
+| --- | ---: | --- |
+| Transfer prerequisite | 9 | Six dependencies, two explicit obligations, one suggested verification step |
+| Historical failure | 5 | Two conditions on a prior result, one demonstrated solution, two records noting missing comparison paperwork |
+| Generic successful action | 3 | Two demonstrated solutions and one receiving-side operating condition |
+| Policy requirement | 2 | One already-counted canonical policy premise and one plan-specific condition outside the evidence target |
+| Solution mechanism | 1 | One adverse restoration of stale approvals |
+
+The example ablation uses the same 18 source records from the 25 reviewed
+originals and the 18 admitted Adaption export rows. It matches original IDs,
+source membership, retrieval order and rendering. The normalized Extraction
+targets match for all 18 pairs. Therefore the original and Adaption arms test
+the same usable content; the no-example arm measures the effect of supplying
+that matched pack. Any difference between the two matched arms does not
+identify an Adaption content effect.
+
+```powershell
+$env:PYTHONPATH='backend'
+$out = 'scripts/adaption/output/echo1k-v1'
+.\.venv\Scripts\python.exe scripts/adaption/benchmark_relationships.py audit --baseline-predictions "$out/dev-two-stage-verified/predictions.jsonl" --output "$out/dev-relationship-false-positive-audit.json"
+.\.venv\Scripts\python.exe scripts/adaption/benchmark_relationships.py run --output "$out/dev-relationship-final" --baseline-report "$out/dev-two-stage-final-comparison.json"
+```
+
+Output paths must be new. Candidate freezing requires a complete qualifying
+development report with matching prediction bytes. Independent evaluation
+requires that manifest, the same source bytes and local Ollama model digest,
+and an explicit held-out evaluation flag. On Windows, use a checkout that
+preserves the recorded source line endings. The independent command is
+prepared for a separate run and was not used during development.
+
+| Full development metric | Previous D | No examples | Reviewed originals | Adaption export |
+| --- | ---: | ---: | ---: | ---: |
+| Exact evidence hits / 83 | 54 | 76 | 75 | 75 |
+| Evidence precision | 73.0% | 100.0% | 100.0% | 100.0% |
+| Evidence recall | 65.1% | 91.6% | 90.4% | 90.4% |
+| Evidence F1 | 0.688 | 0.956 | 0.949 | 0.949 |
+| Dependency targets / 11 | 1 | 11 | 11 | 11 |
+| Event-date targets / 9 | 3 | 9 | 9 | 9 |
+| Canonical premise targets / 9 | 9 | 9 | 9 | 9 |
+| Correct negative abstentions / 15 | 15 | 15 | 15 | 15 |
+| Measurable unsupported claims | 0/77 | 0/85 | 0/84 | 0/84 |
+
+Each example arm retrieved examples for 54 cases. The two arms rendered
+identical example payloads in all 60 paired cases and produced identical
+aggregate scores. Neither showed an advantage over the other. The no-example
+arm found one more exact item. It emitted 47 relationships with literal source
+support: 18 transfer/reconsideration prerequisites, 11 dependencies, nine
+solution mechanisms and nine obligations. Exact evidence metrics retain the
+earlier scorer. The example arm was not used when freezing the candidate.
+
+The seven misses were five receiving-side operating contexts and two causal
+failures. The context misses include missing evidence, isolation boundaries
+and mismatched clocks or operating conditions. The failure misses pair an
+observed action with a consequence through coordination or juxtaposition
+rather than an explicit causal marker the verifier accepts. The thresholds
+were met on the same synthetic development set used to refine the rules.
+Independent performance and triple argument boundaries remain unverified.
+
+The [frozen no-example manifest](../scripts/adaption/echo1k_relationship_candidate.json)
+records the source, prompt, model and development-report hashes. Manifest SHA-256
+is `61e89fc8a2e43a366a5a7081384c05958dc3fd86a6080922f29d6d1b367f5ede`.
+The development prediction SHA-256 is
+`158b8301df541484245a7d440c34a21a6be787061209dad59700bc0d87d5cbf4`.
+
+When explicitly authorized to run the independent benchmark, execute from the
+repository root:
+
+```powershell
+$env:PYTHONPATH='backend'
+.\.venv\Scripts\python.exe scripts/adaption/benchmark_relationships.py independent --candidate scripts/adaption/echo1k_relationship_candidate.json --output scripts/adaption/output/echo1k-v1/relationship-independent --approve-frozen-test
+```
+
 ## Registry and rollback
 
 The model registry starts with an existing Ollama reference, an opt-in selective profile, a pending base reference and a pending trained configuration. Show these entries without changing state. When a completed A/B/C/D test passes, an operator can explicitly approve a registry promotion. It checks the frozen test fingerprint, AutoScientist checkpoint receipt and archive hash, completed provider calls, evidence and premise F1, schema validity, abstention, and unsupported-claim rate. It requires improvement on at least one F1 metric over the candidate base. Review per-mechanism outcomes and latency before signing. Only a prior approved entry can be restored through rollback.
