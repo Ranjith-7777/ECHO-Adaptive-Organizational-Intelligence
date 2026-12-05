@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
+import { ArrowUpRight, GitFork, LibraryBig, ShieldCheck } from "lucide-react";
 import App from "./App";
 import { api, ApiError } from "./api";
+import { BrandMark, Loading, ThemeButton } from "./Design";
 import type { Profile } from "./types";
 
 type GoogleApi = {
@@ -98,12 +100,13 @@ export default function Authentication() {
   }
   if (profile) return <App key={profile.id} profile={profile} onLogout={logout} />;
   return <main className="signin-shell">
+    <div className="signin-frame">
+    <div className="signin-top"><div className="brand"><BrandMark /><span><strong>ECHO</strong><small>Adaptive organizational intelligence</small></span></div><ThemeButton /></div>
     <section className="signin-card" aria-labelledby="signin-title">
-      <span className="brand-mark">E</span>
-      <p className="signin-organization">{config?.demo_enabled || config?.department_demo ? "Nexus Technologies · Synthetic Demo" : "Nexus Technologies"}</p>
+      <div className="signin-form"><p className="eyebrow">{config?.demo_enabled || config?.department_demo ? "NEXUS TECHNOLOGIES · SYNTHETIC DEMO" : "ORGANIZATION WORKSPACE"}</p>
       <h1 id="signin-title">Sign in to ECHO</h1>
       <p>Access your department’s decisions and shared organizational memory.</p>
-      {pending && <p role="status">Checking your session…</p>}
+      {pending && <Loading label="Checking your session…" />}
       {error && <p className="error" role="alert">{error}</p>}
       {!pending && config?.google_client_id && <GoogleButton clientId={config.google_client_id} onLogin={setProfile} />}
       {!pending && config?.demo_enabled && <>
@@ -117,12 +120,22 @@ export default function Authentication() {
         {Object.entries({ engineering: "Engineering", finance: "Finance", security: "Security & Compliance", product: "Product & Operations" })
           .filter(([department]) => config.department_demo?.includes(department)).map(([department, label]) =>
             <button className="secondary" key={department} onClick={() => api.demoLogin(department).then(setProfile)
-              .catch((err: Error) => setError(err.message))}>{label}</button>)}
+              .catch((err: Error) => setError(err.message))}>{label}<ArrowUpRight size={14} aria-hidden="true" /></button>)}
       </div>}
       {!pending && !config?.google_client_id && !config?.demo_enabled && !config?.department_demo && <p className="signin-note">Ask your ECHO administrator to configure Google Sign-In.</p>}
       {!pending && !config && <button className="secondary" onClick={() => {
         setError(""); setPending(true); setRestore((value) => value + 1);
       }}>Retry connection</button>}
+      </div>
+      <aside className="signin-context">
+        <div><p className="eyebrow">AFTER SIGN-IN</p><h2>From proposals to evidence</h2></div>
+        <ul>
+          <li><ShieldCheck size={17} aria-hidden="true" /><span>Check a proposal against established premises in Guard.</span></li>
+          <li><LibraryBig size={17} aria-hidden="true" /><span>Browse source records your organization has shared with you.</span></li>
+          <li><GitFork size={17} aria-hidden="true" /><span>Inspect intelligence findings and the decisions they affect.</span></li>
+        </ul>
+      </aside>
     </section>
+    </div>
   </main>;
 }

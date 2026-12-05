@@ -1,7 +1,7 @@
 import type { AdaptionReplayReport, Department, EvaluateRequest, Evaluation, IngestRequest, IngestResponse, IntelligenceItem, MemoryDocument, MemoryRelationships, PremiseAnswer, Profile, ProviderStatus, ReplayMetrics } from "./types";
 import type { AdaptiveDashboard, FeedbackInput, FeedbackQueue, ShadowDashboard } from "./types";
 
-const API_URL = import.meta.env.VITE_API_URL || "http://localhost:8000";
+const API_URL = (import.meta.env.VITE_API_URL || "http://localhost:8000").replace(/\/+$/, "");
 
 export class ApiError extends Error {
   constructor(message: string, public status: number) { super(message); }

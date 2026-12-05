@@ -16,7 +16,7 @@ it("does not load or show shadow controls when Replay reports no shadow availabi
   const shadow = vi.spyOn(api, "shadowDashboard");
   render(<AdaptiveIntelligence />);
   fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
-  expect(await screen.findByText(/Shipping extraction:/)).toBeInTheDocument();
+  expect(await screen.findByText("Shipping configuration")).toBeInTheDocument();
   expect(screen.queryByText("Shadow-mode observations")).not.toBeInTheDocument();
   expect(shadow).not.toHaveBeenCalled();
 });

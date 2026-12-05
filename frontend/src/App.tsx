@@ -1,34 +1,36 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
+import { Activity, ArrowDown, ArrowRight, ArrowUpRight, ChartNoAxesCombined, ChevronRight, FileText,
+  LayoutGrid, LibraryBig, LogOut, Menu, MessageSquare, PanelLeftClose, PanelLeftOpen,
+  ScanLine, Search, ShieldCheck, X } from "lucide-react";
 import { api } from "./api";
 import { AdaptiveIntelligence, AlertFeedback } from "./Adaptive";
-import type { Citation, Department, EvaluateRequest, Evaluation, IngestRequest, IngestResponse, IntelligenceItem, MemoryDocument, PremiseAnswer, PremiseRevision, Profile, ReplayMetrics, Verdict, Visibility } from "./types";
+import { BrandMark, Empty, Loading, Mechanism, PageHeading, StatusPill, ThemeButton, formatDate, mechanisms } from "./Design";
+import { Overview } from "./Overview";
+import type { Citation, Department, EvaluateRequest, Evaluation, IngestRequest, IngestResponse, IntelligenceItem, MemoryDocument, PremiseAnswer, PremiseRevision, Profile, ReplayMetrics, Visibility } from "./types";
 
-type Tab = "Workspace" | "Ask ECHO" | "Memory" | "Replay";
+const navigation = [
+  { label: "Overview", slug: "overview", icon: LayoutGrid },
+  { label: "Workspace", slug: "workspace", icon: ScanLine },
+  { label: "Memory", slug: "memory", icon: LibraryBig },
+  { label: "Ask ECHO", slug: "ask", icon: MessageSquare },
+  { label: "Intelligence", slug: "intelligence", icon: Activity },
+  { label: "Replay", slug: "replay", icon: ChartNoAxesCombined },
+  { label: "Adaptive Intelligence", slug: "adaptive-intelligence", icon: ShieldCheck },
+] as const;
+type Tab = (typeof navigation)[number]["label"];
 
 const initialDraft = "For the Atlas holiday launch, scale to 6 replicas with 25 connections per replica.";
-
-const verdictLabel: Record<Verdict, string> = {
-  BLOCK: "Block",
-  VERIFY: "Verify first",
-  PREMISE_CHANGED: "Premise changed",
-  CLEAR: "Clear",
-  SILENT: "Quiet",
-};
 
 function Evidence({ citations, expanded = false }: { citations: Citation[]; expanded?: boolean }) {
   if (!citations.length) return null;
   return <div className="evidence-stack">
     {citations.map((citation) => <details key={`${citation.document_id}-${citation.locator}`} className="evidence" open={expanded || undefined}>
-      <summary><span>Evidence</span>{citation.title}</summary>
+      <summary><FileText size={15} aria-hidden="true" /><span>Evidence</span>{citation.title}</summary>
       <blockquote>“{citation.quote}”</blockquote>
       <small>{[citation.department, citation.locator].filter(Boolean).join(" · ")}</small>
     </details>)}
   </div>;
-}
-
-function StatusPill({ verdict }: { verdict: Verdict }) {
-  return <span className={`status status-${verdict.toLowerCase()}`}><i />{verdictLabel[verdict]}</span>;
 }
 
 function errorMessage(error: unknown, fallback: string) {
@@ -120,7 +122,7 @@ function IntelligenceCard({ item }: { item: IntelligenceItem }) {
   const departments = [...new Set([item.source_department, ...item.citations.map((c) => c.department)].filter(Boolean))];
   return <article className="activation">
     <div className="activation-top">
-      <span className={`mechanism mechanism-${item.mechanism.toLowerCase()}`}>{item.mechanism}</span>
+      <Mechanism kind={item.mechanism} />
       {item.severity && <small>{item.severity === "warning" ? "Warning" : "Review"}</small>}
     </div>
     <h3>{item.title}</h3>
@@ -142,7 +144,9 @@ function IntelligenceCard({ item }: { item: IntelligenceItem }) {
   </article>;
 }
 
-function Workspace({ uploads, developmentDemo }: { uploads: IngestResponse[]; developmentDemo?: boolean }) {
+function Workspace({ uploads, developmentDemo, recordCheck }: {
+  uploads: IngestResponse[]; developmentDemo?: boolean; recordCheck: (result: Evaluation) => void;
+}) {
   const [draft, setDraft] = useState<EvaluateRequest>({
     project: "Atlas", service: "checkout-api", environment: "production", text: initialDraft,
   });
@@ -214,6 +218,7 @@ function Workspace({ uploads, developmentDemo }: { uploads: IngestResponse[]; de
     try {
       const result = await api.evaluate(payload);
       if (version === draftVersion.current) {
+        recordCheck(result);
         setEvaluation(result);
         setVerification(result.questions[0] ? { evaluationId: result.id, question: result.questions[0] } : null);
         setCheckedUploadCount(uploads.length);
@@ -243,11 +248,11 @@ function Workspace({ uploads, developmentDemo }: { uploads: IngestResponse[]; de
     }
   }
 
-  return <div className="workspace-grid">
+  return <section className="view">
+    <PageHeading label="GUARD WORKSPACE" title="Decision workspace">Check a proposal against the source records and decisions you can access.</PageHeading>
+    <div className="workspace-grid">
     <form className="editor-panel" onSubmit={check} noValidate>
-      <div className="eyebrow">ARCHITECTURE PROPOSAL</div>
-      <h1>Decision workspace</h1>
-      <p className="lede">Write the plan. ECHO quietly checks it against your organization’s evidenced memory.</p>
+      <div className="section-heading"><div><h2>Proposal editor</h2><p>Define the scope and describe the change you intend to make.</p></div><FileText size={19} aria-hidden="true" /></div>
       {developmentDemo && <button className="secondary load-draft" type="button" disabled={loadingDraft || pending !== null}
         onClick={() => void loadDemoProposal()}>{loadingDraft ? "Loading proposal…" : "Load shared demo proposal"}</button>}
       <div className="field-grid">
@@ -258,14 +263,14 @@ function Workspace({ uploads, developmentDemo }: { uploads: IngestResponse[]; de
       <textarea aria-label="Architecture proposal" value={draft.text} onChange={(e) => edit("text", e.target.value)} />
       <div className="editor-footer">
         <span>{draft.text.length} characters</span>
-        <button className="primary" disabled={pending !== null}>{pending === "check" ? "Checking…" : "Check organizational memory"}</button>
+        <button className="primary" disabled={pending !== null}>{pending === "check" ? "Checking…" : "Check organizational memory"}<ArrowRight size={16} aria-hidden="true" /></button>
       </div>
       {error && <p className="error" role="alert">{error}</p>}
     </form>
     <aside className="memory-panel">
-      <div className="panel-heading"><div><div className="eyebrow">ECHO GUARD</div><h2>Memory signal</h2></div>{evaluation && <StatusPill verdict={evaluation.verdict} />}</div>
-      {pending && <p role="status">{pending === "check" ? "Checking the submitted draft…" : "Submitting the verification answer…"}</p>}
-      {!evaluation ? <div className="quiet-state"><div className="orb">e</div><h3>No verdict for the current draft</h3><p>Check organizational memory to evaluate this proposal.</p></div> : <>
+      <div className="panel-heading"><div><div className="eyebrow">DETERMINISTIC GUARD</div><h2>Evidence review</h2></div>{evaluation && <StatusPill verdict={evaluation.verdict} />}</div>
+      {pending && <Loading label={pending === "check" ? "Checking the submitted draft…" : "Submitting the verification answer…"} />}
+      {!evaluation ? <Empty title="No verdict for the current draft">Run a check to see rule results, historical evidence and open verification questions.</Empty> : <>
         {checkedUploadCount !== uploads.length && <p role="status">Memory has changed since this verdict. Check again to evaluate against the latest uploads.</p>}
         <div className={`verdict-card verdict-${evaluation.verdict.toLowerCase()}`}>
           <p>{evaluation.summary}</p>
@@ -312,38 +317,67 @@ function Workspace({ uploads, developmentDemo }: { uploads: IngestResponse[]; de
         </>}
       </details>
     </aside>
-  </div>;
+    </div>
+  </section>;
 }
 
 function Ask() {
-  const [question, setQuestion] = useState("Why did checkout scaling fail in Orion?");
-  const [result, setResult] = useState<Awaited<ReturnType<typeof api.ask>> | null>(null);
+  const [question, setQuestion] = useState("");
+  const [conversation, setConversation] = useState<{ question: string; result: Awaited<ReturnType<typeof api.ask>> }[]>([]);
+  const [submitted, setSubmitted] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [history, setHistory] = useState<string[]>([]);
   const [asOf, setAsOf] = useState("");
+  const transcript = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (transcript.current) transcript.current.scrollTop = transcript.current.scrollHeight;
+  }, [conversation, submitted]);
   async function submit(nextQuestion = question) {
-    if (busy) return;
+    nextQuestion = nextQuestion.trim();
+    if (busy || !nextQuestion) return;
     setBusy(true);
-    setResult(null);
+    setSubmitted(nextQuestion);
     setError("");
     try {
-      setQuestion(nextQuestion);
-      setResult(await api.ask(nextQuestion, history, asOf ? new Date(`${asOf}T23:59:59.999Z`).toISOString() : undefined));
+      const result = await api.ask(nextQuestion, history, asOf ? new Date(`${asOf}T23:59:59.999Z`).toISOString() : undefined);
+      setConversation(items => [...items, { question: nextQuestion, result }]);
+      setQuestion("");
       setHistory((items) => [...items, nextQuestion].slice(-3));
     }
     catch (err) { setError(errorMessage(err, "Could not ask ECHO.")); }
-    finally { setBusy(false); }
+    finally { setBusy(false); setSubmitted(""); }
   }
-  return <section className="page-card narrow">
-    <div className="eyebrow">CITED ORGANIZATIONAL ANSWERS</div><h1>Ask ECHO</h1>
-    <div className="ask-box"><input aria-label="Question" value={question} disabled={busy} onChange={(e) => { setQuestion(e.target.value); setResult(null); setError(""); }} onKeyDown={(e) => e.key === "Enter" && submit()} /><button className="primary" onClick={() => submit()} disabled={busy}>{busy ? "Searching…" : "Ask"}</button></div>
-    <div className="ask-filters">
-      <label>As of (UTC) <input type="date" value={asOf} disabled={busy} onChange={(e) => { setAsOf(e.target.value); setHistory([]); setResult(null); }} /></label>
-      {history.length > 0 && <button type="button" className="secondary" disabled={busy} onClick={() => { setHistory([]); setResult(null); setQuestion(""); }}>New conversation</button>}
+  return <section className="view">
+    <PageHeading label="CITED ANSWERS" title="Ask ECHO">Ask about past decisions, known constraints, and the documents behind them.</PageHeading>
+    <div className="surface chat-shell">
+      <div className="section-heading chat-heading"><div><h2>Conversation</h2><p>Answers use the sources visible to your account.</p></div>
+        {history.length > 0 && <button type="button" className="secondary" disabled={busy} onClick={() => { setHistory([]); setConversation([]); setQuestion(""); setError(""); }}>New conversation</button>}
+      </div>
+      <div className="chat-transcript" ref={transcript} aria-live="polite">
+        {!conversation.length && !busy && <><Empty title="What would you like to know?" />
+          <div className="suggestions" aria-label="Suggested questions">{[
+            "Why did checkout scaling fail in Orion?", "What evidence supports the migration decision?", "Which requirements apply before a regional rollout?",
+          ].map(item => <button className="secondary" key={item} onClick={() => { setQuestion(item); void submit(item); }}><MessageSquare size={15} aria-hidden="true" />{item}<ArrowUpRight size={14} aria-hidden="true" /></button>)}</div></>}
+        {conversation.map(({ question: prompt, result }, index) => <div className="chat-turn" key={index}>
+          <p className="chat-question">{prompt}</p>
+          <article className="answer"><BrandMark /><div>
+            <small>{result.mode === "llm" ? "Live model" : "Deterministic evidence search"}{result.retrieval === "pgvector" ? " · Semantic retrieval" : ""}</small>
+            {result.abstained && <strong className="abstention">Insufficient verified evidence</strong>}
+            <p>{result.answer}</p><Evidence citations={result.citations} />
+            {index === conversation.length - 1 && <div className="followups">{result.follow_ups.map(item =>
+              <button className="secondary" key={item} disabled={busy} onClick={() => void submit(item)}>{item}</button>)}</div>}
+          </div></article>
+        </div>)}
+        {busy && <><p className="chat-question">{submitted}</p><Loading label="Searching authorized sources…" /></>}
+        {error && <p className="error" role="alert">{error}</p>}
+      </div>
+      <form className="chat-composer" onSubmit={e => { e.preventDefault(); void submit(); }}>
+        <div className="ask-box"><input aria-label="Question" placeholder="Ask a question about your organization…" value={question} disabled={busy} onChange={e => { setQuestion(e.target.value); setError(""); }} />
+          <button className="primary" disabled={busy || !question.trim()}>Ask <ArrowRight size={16} aria-hidden="true" /></button></div>
+        <label className="ask-cutoff">As of (UTC) <input type="date" value={asOf} disabled={busy} onChange={e => { setAsOf(e.target.value); setHistory([]); setConversation([]); setError(""); }} /></label>
+      </form>
     </div>
-    {error && <p className="error" role="alert">{error}</p>}
-    {result && <article className="answer"><div className="answer-mark">E</div><div><small>{result.mode === "llm" ? "Live model" : "Deterministic evidence search"}{result.retrieval === "pgvector" ? " · Semantic retrieval" : ""}</small><p>{result.answer}</p><Evidence citations={result.citations} /><div className="followups">{result.follow_ups.map((item) => <button key={item} onClick={() => submit(item)}>{item}</button>)}</div></div></article>}
   </section>;
 }
 
@@ -435,10 +469,8 @@ function Memory({ active, uploads, onIngest, profile }: {
     }
   }
 
-  return <section className="memory-page">
-    <form className="page-card upload-card" onSubmit={ingest} noValidate>
-      <div className="eyebrow">ECHO VAULT</div>
-      <h1>Ingest a postmortem</h1>
+  const uploadForm = <form className="surface upload-card" onSubmit={ingest} noValidate>
+      <div className="section-heading"><div><h2>Ingest a postmortem</h2><p>Upload a source and choose who may see it.</p></div><FileText size={18} aria-hidden="true" /></div>
       <fieldset className="form-stack" disabled={busy}>
         <div className="field-grid upload-metadata">
           <label>Title<input value={fields.title} onChange={(e) => edit("title", e.target.value)} /></label>
@@ -473,7 +505,16 @@ function Memory({ active, uploads, onIngest, profile }: {
         <button className="primary">{busy ? "Ingesting…" : "Ingest and analyze"}</button>
       </fieldset>
       {error && <p className="error" role="alert">{error}</p>}
-    </form>
+    </form>;
+  return <section className="view">
+    <PageHeading label="ORGANIZATIONAL MEMORY" title="Memory"
+      actions={<a className="secondary button-link" href="#memory-upload" onClick={event => {
+        event.preventDefault(); document.getElementById("memory-upload")?.scrollIntoView({ block: "start" });
+        document.getElementById("memory-upload")?.focus({ preventScroll: true });
+      }}>Add source <ArrowDown size={15} aria-hidden="true" /></a>}>
+      Browse source documents, inspect their provenance, and trace the evidence behind decisions.
+    </PageHeading>
+    <div className="memory-page">
     <div className="activation-list">
       {profile && active && <MemoryLibrary profile={profile} revision={uploads.length} />}
       {latest && <article className="activation">
@@ -490,7 +531,11 @@ function Memory({ active, uploads, onIngest, profile }: {
         <p>{latest.intelligence.length} activation(s) returned for this upload.</p>
       </article>}
       {intelligenceError && <p className="error" role="alert">{intelligenceError}</p>}
-      {activations.length ? activations.map((item) => <IntelligenceCard key={item.id} item={item} />) : !intelligenceError && <div className="empty-list">No activations to display.</div>}
+      <details className="surface memory-activations"><summary>Memory activations ({activations.length})</summary>
+        {activations.length ? activations.map((item) => <IntelligenceCard key={item.id} item={item} />) : !intelligenceError && <Empty title="No activations to display" />}
+      </details>
+    </div>
+    <div id="memory-upload" tabIndex={-1}>{uploadForm}</div>
     </div>
   </section>;
 }
@@ -551,8 +596,9 @@ function AdaptionReplayPanel() {
   </section>;
 }
 
-function Replay() {
-  const [metrics, setMetrics] = useState<ReplayMetrics | null>(null);
+function Replay({ metrics, setMetrics, openAdaptive }: {
+  metrics: ReplayMetrics | null; setMetrics: (value: ReplayMetrics | null) => void; openAdaptive: () => void;
+}) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   async function run() {
@@ -566,17 +612,21 @@ function Replay() {
   const percentages = useMemo(() => metrics ? [{ label: "Precision", value: metrics.precision }, { label: "Recall", value: metrics.recall },
     { label: "F1", value: metrics.f1 }, { label: "Verdict accuracy", value: metrics.verdict_accuracy }] : [], [metrics]);
   const percent = (value?: number | null) => value == null ? "—" : `${(value * 100).toFixed(1)}%`;
-  return <section className="page-card">
-    <div className="replay-head"><div><div className="eyebrow">SYNTHETIC BENCHMARK</div><h1>Replay and evaluation</h1><p>Measure Guard and the five mechanisms on versioned, labeled scenarios in isolated memory.</p></div><button className="primary" onClick={run} disabled={busy}>{busy ? "Replaying…" : "Run replay"}</button></div>
+  return <section className="view">
+    <PageHeading label="DETERMINISTIC BENCHMARK" title="Replay and evaluation"
+      actions={<button className="primary" onClick={run} disabled={busy}><Activity size={16} aria-hidden="true" />{busy ? "Replaying…" : "Run replay"}</button>}>
+      Measure Guard and the five mechanisms on versioned scenarios in isolated memory.
+    </PageHeading>
+    <div className="surface dashboard-panel">
     {error && <p className="error" role="alert">{error}</p>}
     {metrics ? <>
       <div className="metric-grid">{percentages.map((metric) => <div className="metric" key={metric.label}><span>{metric.label}</span><strong>{percent(metric.value)}</strong></div>)}</div>
       <p>{metrics.total} cases · {metrics.false_positives} false positives · {metrics.false_negatives} false negatives
         {metrics.median_latency_ms != null && ` · ${metrics.median_latency_ms.toFixed(2)} ms median engine latency`}</p>
       {metrics.per_mechanism && <details className="metric-detail"><summary>Per-mechanism performance</summary>
-        <ul>{Object.entries(metrics.per_mechanism).map(([kind, row]) => <li key={kind}>
-          <strong>{kind}</strong> · {row.true_positives} matched · {row.false_positives} FP · {row.false_negatives} FN
-          · Precision {percent(row.precision)} · Recall {percent(row.recall)} · F1 {percent(row.f1)}
+        <ul className="department-bars">{Object.entries(metrics.per_mechanism).map(([kind, row]) => <li key={kind}>
+          <strong>{kind}</strong><span>{row.true_positives} matched · {row.false_positives} FP · {row.false_negatives} FN</span>
+          <meter aria-label={kind + " F1"} min={0} max={1} value={row.f1 ?? 0} /><small>Precision {percent(row.precision)} · Recall {percent(row.recall)} · F1 {percent(row.f1)}</small>
         </li>)}</ul>
       </details>}
       <div className="case-table"><div className="table-row table-head"><span>Case</span><span>Expected alert or warning</span><span>Output</span><span>Result</span></div>
@@ -585,9 +635,11 @@ function Replay() {
           <span>{item.verdict && <StatusPill verdict={item.verdict} />}{item.mechanisms?.length ? ` ${item.mechanisms.join(", ")}` : ""}</span>
           <span className={item.correct ? "correct" : "incorrect"}>{item.correct ? "Matched" : "Mismatch"}</span>
         </div>)}</div>
-    </> : <div className="replay-empty"><p role="status">{busy ? "Executing the isolated scenarios…" : "Run Replay to see actual outcomes and the cases behind each metric."}</p></div>}
-    <AdaptionReplayPanel />
-    <AdaptiveIntelligence />
+    </> : busy ? <Loading label="Executing the isolated scenarios…" /> : <Empty title="Replay is ready">Run the benchmark to see actual outcomes and the cases behind each metric.</Empty>}
+    </div>
+    <div className="surface dashboard-panel"><AdaptionReplayPanel />
+      <button className="secondary" onClick={openAdaptive}>Open Adaptive Intelligence <ArrowRight size={15} aria-hidden="true" /></button>
+    </div>
   </section>;
 }
 
@@ -595,10 +647,15 @@ function MemoryLibrary({ profile, revision }: { profile: Profile; revision: numb
   const [view, setView] = useState<"personal" | "department" | "organization">("personal");
   const [documents, setDocuments] = useState<MemoryDocument[]>([]);
   const [department, setDepartment] = useState("");
+  const [category, setCategory] = useState("");
+  const [search, setSearch] = useState("");
   const [opened, setOpened] = useState<Awaited<ReturnType<typeof api.document>> | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(true);
+  const [detailBusy, setDetailBusy] = useState(false);
   const detailRequest = useRef(0);
+  const detail = useRef<HTMLElement>(null);
+  useEffect(() => { if (opened) detail.current?.focus(); }, [opened]);
   useEffect(() => {
     let current = true;
     setBusy(true);
@@ -611,17 +668,25 @@ function MemoryLibrary({ profile, revision }: { profile: Profile; revision: numb
   async function open(id: string) {
     const request = ++detailRequest.current;
     setError("");
+    setOpened(null);
+    setDetailBusy(true);
     try {
       const result = await api.document(id);
       if (request === detailRequest.current) setOpened(result);
     } catch (err) {
       if (request === detailRequest.current) setError(errorMessage(err, "Could not open document."));
+    } finally {
+      if (request === detailRequest.current) setDetailBusy(false);
     }
   }
-  return <section className="activation">
-    <h2>Memory library</h2>
+  const visible = documents.filter(doc => (!department || doc.team === department) && (!category || doc.doc_type === category)
+    && (!search.trim() || `${doc.title} ${doc.team} ${doc.project} ${doc.source_type}`.toLowerCase().includes(search.trim().toLowerCase())));
+  return <section className="surface dashboard-panel library">
+    <div className="section-heading"><div><h2>Memory library</h2><p>{busy ? "Loading" : `${visible.length} of ${documents.length} visible sources`}</p></div><LibraryBig size={18} aria-hidden="true" /></div>
+    <label className="search-input"><Search size={17} aria-hidden="true" /><input type="search" aria-label="Search documents" placeholder="Search title, project, department…" value={search} onChange={e => setSearch(e.target.value)} /></label>
+    <div className="library-filters">
     <label className="memory-view">Show <select value={view} onChange={(e) => {
-      setOpened(null); setDocuments([]); setDepartment(""); setView(e.target.value as typeof view);
+      setOpened(null); setDetailBusy(false); setDocuments([]); setDepartment(""); setCategory(""); setView(e.target.value as typeof view);
     }}>
       <option value="personal">Personal documents</option>
       <option value="department">Department memory</option>
@@ -631,14 +696,33 @@ function MemoryLibrary({ profile, revision }: { profile: Profile; revision: numb
       <option value="">All departments</option>
       {[...new Set(documents.map((doc) => doc.team))].sort().map((name) => <option key={name}>{name}</option>)}
     </select></label>}
-    {busy && <p role="status">Loading documents…</p>}
+    {!!documents.length && <label className="inline-filter">Category <select value={category} onChange={e => setCategory(e.target.value)}>
+      <option value="">All categories</option>
+      {[...new Set(documents.map(doc => doc.doc_type))].sort().map(kind => <option key={kind} value={kind}>{kind}</option>)}
+    </select></label>}
+    </div>
+    {busy && <Loading label="Loading documents…" />}
     {error && <p className="error" role="alert">{error}</p>}
-    {!busy && !error && !documents.length && <p>No accessible documents in this view.</p>}
-    {!busy && documents.length > 0 && <ul className="memory-list">{documents.filter((doc) => !department || doc.team === department).map((doc) => <li key={doc.id}>
-      <button className="secondary" onClick={() => open(doc.id)}>{doc.title}</button>
-      <small>{doc.team} · {doc.doc_type} · {doc.visibility.toLowerCase()}{doc.owner_user_id === profile.id ? " · Owned by you" : ""}</small>
+    {!busy && !error && !visible.length && <Empty title={documents.length ? "No sources match your filters" : "No accessible documents in this view"} />}
+    {!busy && visible.length > 0 && <ul className="memory-list">{visible.map((doc) => <li key={doc.id}>
+      <button type="button" className="source-row" aria-expanded={opened?.id === doc.id} onClick={() => void open(doc.id)}>
+        <span className="source-icon"><FileText size={17} aria-hidden="true" /></span><span><strong>{doc.title}</strong>
+          <small>{doc.team} · {doc.doc_type} · {doc.visibility.toLowerCase()}{doc.owner_user_id === profile.id ? " · Owned by you" : ""}</small></span>
+        <small className="source-date">{formatDate(doc.uploaded_at)}</small><ChevronRight size={15} aria-hidden="true" />
+      </button>
     </li>)}</ul>}
-    {opened && <article><h3>{opened.title}</h3><pre className="source-text">{opened.content}</pre></article>}
+    {detailBusy && <Loading label="Opening document…" />}
+    {opened && <article ref={detail} tabIndex={-1} className="source-preview" aria-label="Document preview"><div className="section-heading">
+      <div><p className="eyebrow">SOURCE PREVIEW</p><h3>{opened.title}</h3></div>
+      <button type="button" className="icon-button" aria-label="Close document preview" onClick={() => setOpened(null)}><X size={16} aria-hidden="true" /></button></div>
+      <dl className="source-metadata">
+        {[["Department", opened.team], ["Project", opened.project], ["Access", opened.visibility.toLowerCase()],
+          ["Source", opened.source_type.replaceAll("_", " ")], ["Document date", formatDate(opened.doc_date)],
+          ["Available since", formatDate(opened.uploaded_at)], ["Service", opened.service], ["Environment", opened.environment],
+          ["Resource", opened.resource]].filter(([, value]) => !!value).map(([key, value]) =>
+            <div key={key}><dt>{key}</dt><dd>{value}</dd></div>)}
+      </dl>
+      <pre className="source-text">{opened.content}</pre></article>}
     <RelationshipExplorer revision={revision} />
   </section>;
 }
@@ -748,25 +832,154 @@ function OrganizationOverview() {
   </section>;
 }
 
+function Intelligence() {
+  const [findings, setFindings] = useState<IntelligenceItem[]>([]);
+  const [filter, setFilter] = useState<IntelligenceItem["mechanism"] | "All">("All");
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [revision, setRevision] = useState(0);
+  useEffect(() => {
+    let current = true;
+    setLoading(true);
+    setError("");
+    api.intelligence().then(items => { if (current) setFindings(items); })
+      .catch(err => { if (current) setError(errorMessage(err, "Could not load intelligence.")); })
+      .finally(() => { if (current) setLoading(false); });
+    return () => { current = false; };
+  }, [revision]);
+  const filtered = findings.filter(item => filter === "All" || item.mechanism === filter);
+  return <section className="view">
+    <PageHeading label="EVIDENCE-BACKED SIGNALS" title="Intelligence"
+      actions={<button className="secondary" onClick={() => setRevision(n => n + 1)} disabled={loading}>Refresh feed</button>}>
+      Review findings visible to your account, with the source records and recommendations behind each one.
+    </PageHeading>
+    <div className="filter-list" aria-label="Filter by mechanism">
+      <button type="button" className="secondary" aria-pressed={filter === "All"} onClick={() => setFilter("All")}>All findings</button>
+      {(Object.keys(mechanisms) as IntelligenceItem["mechanism"][]).map(kind =>
+        <button type="button" className="secondary" key={kind} aria-pressed={filter === kind} onClick={() => setFilter(kind)}><Mechanism kind={kind} /></button>)}
+    </div>
+    {loading && <Loading label="Loading authorized findings…" />}
+    {error && <p role="alert" className="error">{error}</p>}
+    {!loading && !error && (filtered.length ? <div className="activation-list intelligence-grid">{filtered.map(item => <IntelligenceCard key={item.id} item={item} />)}</div>
+      : <Empty title="No visible findings in this category" />)}
+  </section>;
+}
+
+function route(fallback: Tab): Tab {
+  return navigation.find(item => item.slug === window.location.hash.slice(1))?.label ?? fallback;
+}
+
 export default function App({ profile, onLogout }: { profile?: Profile; onLogout?: () => Promise<void> } = {}) {
-  const [tab, setTab] = useState<Tab>("Workspace");
+  const fallback: Tab = profile ? "Overview" : "Workspace";
+  const [tab, setTab] = useState<Tab>(() => profile ? route(fallback) : fallback);
   const [uploads, setUploads] = useState<IngestResponse[]>([]);
+  const [checks, setChecks] = useState<Evaluation[]>([]);
+  const [replay, setReplay] = useState<ReplayMetrics | null>(null);
   const [logoutError, setLogoutError] = useState("");
-  const tabs: Tab[] = ["Workspace", "Ask ECHO", "Memory", "Replay"];
-  return <div className="app-shell">
-    <header><a className="brand" href="#"><span className="brand-mark">E</span><span><strong>ECHO</strong><small>{profile?.organization_name ?? "ADAPTIVE ORGANIZATIONAL INTELLIGENCE"}</small></span></a><nav aria-label="Primary navigation">{tabs.map((item) => <button key={item} className={tab === item ? "active" : ""} aria-current={tab === item ? "page" : undefined} onClick={() => setTab(item)}>{item}</button>)}</nav>{profile && <div className="account">
-      {profile.avatar_url ? <img src={profile.avatar_url} alt="" referrerPolicy="no-referrer" /> : <span className="account-initial">{profile.display_name[0]}</span>}
-      <span><strong>{profile.display_name}</strong><small>{profile.department_name}</small></span>
-      <button className="secondary" onClick={() => onLogout?.().catch((err) => setLogoutError(errorMessage(err, "Could not sign out.")))}>Sign out</button>
-    </div>}</header>
-    <main>
-      {logoutError && <p className="error" role="alert">{logoutError}</p>}
-      <div hidden={tab !== "Workspace"}>{profile && <div className="workspace-overviews"><OrganizationOverview /><AIStatus /></div>}<Workspace uploads={uploads} developmentDemo={profile?.mode === "department_demo"} /></div>
-      {tab === "Ask ECHO" && <Ask />}
-      <div hidden={tab !== "Memory"}><Memory active={tab === "Memory"} uploads={uploads} profile={profile} onIngest={(result) => setUploads((previous) => [result, ...previous])} /></div>
-      {tab === "Replay" && <Replay />}
-    </main>
-    <footer><span>ECHO prototype</span><span>Evidence before confidence · History before hindsight</span></footer>
+  const [collapsed, setCollapsed] = useState(false);
+  const [drawer, setDrawer] = useState(false);
+  const [toast, setToast] = useState("");
+  const content = useRef<HTMLElement>(null);
+  const menuButton = useRef<HTMLButtonElement>(null);
+  const firstNavigation = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const sync = () => { setTab(route(fallback)); setDrawer(false); };
+    window.addEventListener("popstate", sync);
+    window.addEventListener("hashchange", sync);
+    return () => { window.removeEventListener("popstate", sync); window.removeEventListener("hashchange", sync); };
+  }, [fallback]);
+  useEffect(() => {
+    if (!drawer) return;
+    firstNavigation.current?.focus();
+    const close = (event: KeyboardEvent) => {
+      if (event.key === "Escape") closeDrawer();
+    };
+    const breakpoint = window.matchMedia?.("(max-width: 850px)");
+    const resized = (event: MediaQueryListEvent) => { if (!event.matches) setDrawer(false); };
+    window.addEventListener("keydown", close);
+    breakpoint?.addEventListener("change", resized);
+    return () => { window.removeEventListener("keydown", close); breakpoint?.removeEventListener("change", resized); };
+  }, [drawer]);
+  useEffect(() => {
+    if (!toast) return;
+    const timer = window.setTimeout(() => setToast(""), 4500);
+    return () => window.clearTimeout(timer);
+  }, [toast]);
+  function closeDrawer() {
+    setDrawer(false);
+    window.requestAnimationFrame(() => menuButton.current?.focus());
+  }
+  function navigate(next: Tab) {
+    setTab(next);
+    setDrawer(false);
+    if (profile) {
+      const hash = "#" + navigation.find(item => item.label === next)?.slug;
+      if (window.location.hash !== hash) window.history.pushState(null, "", hash);
+    }
+    document.scrollingElement?.scrollTo?.({ top: 0 });
+    window.requestAnimationFrame(() => content.current?.focus({ preventScroll: true }));
+  }
+  function recordCheck(result: Evaluation) {
+    setChecks(previous => [result, ...previous]);
+  }
+
+  return <div className={`app-shell ${collapsed ? "rail-collapsed" : ""} ${drawer ? "drawer-open" : ""}`}>
+    <a className="skip-link" href="#main-content" onClick={e => { e.preventDefault(); content.current?.focus(); }}>Skip to main content</a>
+    {drawer && <button className="drawer-backdrop" tabIndex={-1} aria-label="Close navigation" onClick={closeDrawer} />}
+    <aside className="sidebar" id="echo-navigation">
+      <div className="rail-brand">
+        <button className="brand" type="button" aria-label="ECHO overview" onClick={() => navigate("Overview")}><BrandMark /><span className="rail-label"><strong>ECHO</strong><small>Decision intelligence</small></span></button>
+        <button className="icon-button rail-close" aria-label="Close menu" onClick={closeDrawer}><X size={19} aria-hidden="true" /></button>
+      </div>
+      <div className="rail-context rail-label"><span className="context-icon"><LibraryBig size={15} aria-hidden="true" /></span>
+        <div><strong>{profile?.organization_name.split(" · ")[0] ?? "ECHO Workspace"}</strong><small>{profile?.department_name ?? "Organizational memory"}</small></div>
+      </div>
+      <nav aria-label="Primary navigation">
+        {navigation.map(({ label, icon: Icon }, i) => <div key={label} className="nav-group-item">
+          {(i === 0 || i === 5) && <p className="nav-label rail-label">{i === 0 ? "WORKSPACE" : "EVALUATION"}</p>}
+          <button ref={i === 0 ? firstNavigation : undefined} className={tab === label ? "active" : ""} aria-label={label} title={label}
+            aria-current={tab === label ? "page" : undefined} onClick={() => navigate(label)}>
+            <Icon size={17} aria-hidden="true" /><span className="rail-label">{label}</span>
+          </button>
+        </div>)}
+      </nav>
+      <div className="rail-footer"><span className="rail-label"><i className="signal-dot" />{profile?.mode === "department_demo" || profile?.mode === "demo" ? "Synthetic demo" : "Organization workspace"}</span>
+        <button className="icon-button rail-toggle" onClick={() => setCollapsed(!collapsed)} aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+          title={collapsed ? "Expand sidebar" : "Collapse sidebar"}>{collapsed ? <PanelLeftOpen size={17} aria-hidden="true" /> : <PanelLeftClose size={17} aria-hidden="true" />}</button>
+      </div>
+    </aside>
+    <div className="app-frame" inert={drawer}>
+      <header className="topbar"><div className="breadcrumbs">
+        <button ref={menuButton} type="button" className="icon-button mobile-menu" aria-label="Open navigation" aria-controls="echo-navigation"
+          aria-expanded={drawer} onClick={() => setDrawer(true)}><Menu size={21} aria-hidden="true" /></button>
+        <span className="breadcrumb-org">{profile?.organization_name.split(" · ")[0] ?? "ECHO"}</span>
+        <ChevronRight className="breadcrumb-chevron" size={14} aria-hidden="true" /><strong>{tab}</strong>
+      </div><div className="topbar-actions"><ThemeButton />
+      {profile && <div className="account">
+        {profile.avatar_url ? <img src={profile.avatar_url} alt="" referrerPolicy="no-referrer" /> : <span className="account-initial" aria-hidden="true">{profile.display_name[0]}</span>}
+        <span className="account-name"><strong>{profile.display_name}</strong><small>{profile.department_name}</small></span>
+        {onLogout && <button className="icon-button" aria-label="Sign out" title="Sign out" onClick={() => onLogout().catch(err => setLogoutError(errorMessage(err, "Could not sign out.")))}><LogOut size={17} aria-hidden="true" /></button>}
+      </div>}</div></header>
+      <main ref={content} id="main-content" tabIndex={-1} className="main-content">
+        {logoutError && <p className="error" role="alert">{logoutError}</p>}
+        {tab === "Overview" && <Overview profile={profile} revision={uploads.length} checks={checks} replay={replay} navigate={navigate}>
+          {profile && <div className="workspace-overviews"><OrganizationOverview /><AIStatus /></div>}
+        </Overview>}
+        <div hidden={tab !== "Workspace"}><Workspace uploads={uploads} developmentDemo={profile?.mode === "department_demo"} recordCheck={recordCheck} /></div>
+        <div hidden={tab !== "Ask ECHO"}><Ask /></div>
+        <div hidden={tab !== "Memory"}><Memory active={tab === "Memory"} uploads={uploads} profile={profile} onIngest={result => {
+          setUploads(previous => [result, ...previous]);
+          setToast(`Added to Memory: ${result.document.title}`);
+        }} /></div>
+        {tab === "Intelligence" && <Intelligence />}
+        {tab === "Replay" && <Replay metrics={replay} setMetrics={setReplay} openAdaptive={() => navigate("Adaptive Intelligence")} />}
+        {tab === "Adaptive Intelligence" && <section className="view">
+          <PageHeading label="EXPERIMENTS & HUMAN REVIEW" title="Adaptive Intelligence">Review recorded extraction benchmarks, approved learning evidence, and shadow-mode observations.</PageHeading>
+          <AdaptiveIntelligence standalone />
+        </section>}
+      </main>
+    </div>
+    {toast && <div className="toast"><span role="status">{toast}</span><button type="button" className="icon-button" aria-label="Dismiss notification" onClick={() => setToast("")}><X size={16} aria-hidden="true" /></button></div>}
   </div>;
 }
 

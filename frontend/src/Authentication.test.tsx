@@ -30,14 +30,20 @@ it("restores department identity, loads the real directory response and clears t
     if (url.endsWith("/organization")) return Promise.resolve(Response.json({
       name: "Nexus Technologies", departments: [{ id: "engineering", name: "Engineering", description: "Systems design" }],
     }));
+    if (url.includes("/documents?")) return Promise.resolve(Response.json([]));
+    if (url.endsWith("/intelligence")) return Promise.resolve(Response.json([]));
+    if (url.endsWith("/memory/relationships")) return Promise.resolve(Response.json({ edges: [], premises: [], alternatives: [], experiences: [], butterfly_paths: [] }));
+    if (url.endsWith("/replay/adaptive")) return Promise.resolve(Response.json({ benchmark: null }));
     return Promise.resolve(Response.json({ signed_out: true }));
   });
   vi.stubGlobal("fetch", request);
   render(<Authentication />);
-  expect(await screen.findByRole("heading", { name: "Decision workspace" })).toBeInTheDocument();
-  expect(screen.getByText("Engineering", { exact: true })).toBeInTheDocument();
+  expect(await screen.findByRole("heading", { name: "Organization overview" })).toBeInTheDocument();
+  expect(screen.getAllByText("Engineering", { exact: true }).length).toBeGreaterThan(0);
   fireEvent.click(screen.getByRole("button", { name: "Organization overview" }));
   expect(await screen.findByText("Systems design")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Workspace" }));
+  expect(screen.getByRole("heading", { name: "Decision workspace" })).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
   expect(await screen.findByRole("heading", { name: "Sign in to ECHO" })).toBeInTheDocument();
   expect(screen.queryByRole("heading", { name: "Decision workspace" })).not.toBeInTheDocument();

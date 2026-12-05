@@ -66,6 +66,9 @@ export interface MemoryDocument {
   owner_user_id: string | null;
   source_type: string;
   doc_type: string;
+  doc_date?: string;
+  uploaded_at?: string;
+  resource?: string | null;
   service?: string | null;
   environment?: string | null;
 }
@@ -173,14 +176,23 @@ export interface MemoryRelationships {
   butterfly_paths: string[][];
 }
 
+export interface EvidenceScore {
+  f1: number | null;
+  precision?: number | null;
+  recall?: number | null;
+  tp?: number;
+  fp?: number;
+  fn?: number;
+}
+
 export interface AdaptionExtractionMetrics {
   examples: number;
   schema_valid_rows: number;
   fully_grounded_rows: number;
   median_latency_ms: number | null;
   cases_with_examples: number;
-  critical_evidence: { f1: number | null };
-  canonical_premise: { f1: number | null };
+  critical_evidence: EvidenceScore;
+  canonical_premise: EvidenceScore;
   evidence_by_mechanism: Record<string, { f1: number | null }>;
 }
 
@@ -234,7 +246,11 @@ export interface AdaptiveDashboard {
   connection: { http_status: number; observed_at: string; available_credits: number | null } | null;
   benchmark: { cases: number; model: string; decoding: string; arms: Record<string,
     AdaptionExtractionMetrics & { name: string; raw_schema_valid_rows: number; true_abstentions: number; negative_rows: number }
-  > } | null;
+  >; frozen_candidate_sha256?: string; model_digest?: string;
+    development_reference?: { critical_evidence: EvidenceScore; canonical_premise: EvidenceScore;
+      positive_exact_match_coverage: number; true_abstentions: number; negative_rows: number };
+    historical_15_case_comparison?: { cases: number; arms: Record<string, AdaptionExtractionMetrics & { name: string }> };
+  } | null;
 }
 
 export interface ShadowObservation {

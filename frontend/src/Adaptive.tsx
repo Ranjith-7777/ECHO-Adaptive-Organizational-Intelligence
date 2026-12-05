@@ -1,6 +1,7 @@
-import { useState, type FormEvent } from "react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { api } from "./api";
 import { ShadowObservations } from "./Shadow";
+import { Empty, Loading, percent } from "./Design";
 import type { AdaptiveDashboard, FeedbackKind, FeedbackQueue, IntelligenceItem } from "./types";
 
 const kinds: Record<FeedbackKind, string> = {
@@ -70,20 +71,21 @@ export function AlertFeedback({ item }: { item: IntelligenceItem }) {
   </details>;
 }
 
-export function AdaptiveIntelligence() {
+export function AdaptiveIntelligence({ standalone = false }: { standalone?: boolean } = {}) {
   const [data, setData] = useState<AdaptiveDashboard | null>(null);
   const [queue, setQueue] = useState<FeedbackQueue | null>(null);
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  async function load() {
+  const load = useCallback(async () => {
     setBusy(true); setError("");
     try {
       const [dashboard, feedback] = await Promise.all([api.adaptiveDashboard(), api.feedback()]);
       setData(dashboard); setQueue(feedback);
     } catch (error) { setError(error instanceof Error ? error.message : "Could not load adaptive intelligence."); }
     finally { setBusy(false); }
-  }
+  }, []);
+  useEffect(() => { if (standalone) void load(); }, [standalone, load]);
   async function review(id: string, decision: "approved" | "rejected") {
     setBusy(true); setError("");
     try {
@@ -105,6 +107,8 @@ export function AdaptiveIntelligence() {
   const arms = Object.entries(benchmark?.arms ?? {});
   const latencyScale = Math.max(1, ...arms.map(([, arm]) => arm.median_latency_ms ?? 0));
   const metrics = [
+    { name: "Evidence precision", value: (arm: (typeof arms)[number][1]) => arm.critical_evidence.precision },
+    { name: "Evidence recall", value: (arm: (typeof arms)[number][1]) => arm.critical_evidence.recall },
     { name: "Evidence F1", value: (arm: (typeof arms)[number][1]) => arm.critical_evidence.f1 },
     { name: "Grounded premise F1", value: (arm: (typeof arms)[number][1]) => arm.canonical_premise.f1 },
     { name: "Fully grounded outputs", value: (arm: (typeof arms)[number][1]) => arm.fully_grounded_rows / arm.examples },
@@ -113,31 +117,22 @@ export function AdaptiveIntelligence() {
     { name: "Correct abstentions", value: (arm: (typeof arms)[number][1]) => arm.negative_rows ? arm.true_abstentions / arm.negative_rows : null },
     { name: "Median latency (lower is better)", value: (arm: (typeof arms)[number][1]) => arm.median_latency_ms, latency: true },
   ];
-  return <details className="adaption-replay adaptive-intelligence" onToggle={e => {
-    if (e.currentTarget.open && !data && !busy) void load();
-  }}>
-    <summary>Adaptive Intelligence</summary>
-    <button className="secondary" onClick={() => void load()} disabled={busy}>{busy ? "Loading…" : "Refresh"}</button>
+  const panel = <>
+    <div className="section-heading"><div><h2>Evaluation and review</h2><p>Frozen benchmarks and authorized learning activity.</p></div>
+      <button className="secondary" onClick={() => void load()} disabled={busy}>{busy ? "Loading…" : "Refresh"}</button></div>
     {error && <p role="alert" className="error">{error}</p>}
+    {busy && !data && <Loading label="Loading evaluation and review data…" />}
     {data && <>
-      <p>Adaption {data.connection ? "HTTP " + data.connection.http_status + " at " + data.connection.observed_at : "unverified"}
-        {data.connection?.available_credits != null && " · " + data.connection.available_credits + " available credits (observed balance)"}</p>
-      <p>Shipping extraction: {data.configuration} · {data.model ?? "No generation model"} · Promoted version: {data.promoted_version ?? "none"}</p>
-      <h3>Dataset versions</h3>
-      {data.dataset_versions.length ? <ul>{data.dataset_versions.map(item => <li key={item.version}>
-        <code>{item.version.slice(0, 16)}</code> · {item.rows} rows · {item.status}
-        {item.dataset_id && " · " + item.dataset_id}{item.run_id && " · " + item.run_id}
-      </li>)}</ul> : <p>No new dataset version has been recorded.</p>}
-      <h3>Adaption dataset contributions</h3>
-      {data.history.map(item => <div key={item.run_id}>
-        <p>Dataset <code>{item.dataset_id}</code> · {item.status}</p>
-        <p>Run <code>{item.run_id}</code></p>
-        {item.validation && <p>{item.validation.original_rows} original · {item.validation.adapted_rows} adapted · {item.validation.accepted_rows} accepted · {item.validation.rejected_rows} rejected</p>}
-        {item.credit_balance_observations && <p>Observed balance {item.credit_balance_observations.before ?? "unknown"} → {item.credit_balance_observations.current} credits. Settled usage unavailable.</p>}
-      </div>)}
+      <div className="model-status">
+        <article><small>Shipping configuration</small><strong>{data.configuration}</strong><span>{data.model ?? "No generation model"}</span></article>
+        <article><small>Model registry</small><strong>{data.promoted_version ?? "No promoted version"}</strong>
+          {benchmark?.frozen_candidate_sha256 && <span>Frozen candidate <code>{benchmark.frozen_candidate_sha256.slice(0, 12)}</code></span>}</article>
+        <article><small>AutoScientist training</small><strong>Pending approval</strong><span>Requires a provider quote and explicit spend authorization.</span></article>
+      </div>
       {benchmark && <div aria-label="Independent extraction comparison">
-        <h3>Experimental independent evaluation · {benchmark.cases} cases</h3><p>{benchmark.model} · {benchmark.decoding}</p>
-        {metrics.map(metric => <div className="adaptive-metric" key={metric.name}>
+        <div className="section-heading"><div><h3>Experimental independent evaluation</h3><p>{benchmark.model} · {benchmark.cases} recorded cases</p></div><span className="tag">Offline result</span></div>
+        <p className="muted">{benchmark.decoding}</p>
+        <div className="analysis-metrics">{metrics.map(metric => <div className="adaptive-metric" key={metric.name}>
           <h4>{metric.name}</h4>
           {arms.map(([letter, arm]) => {
             const value = metric.value(arm);
@@ -146,7 +141,19 @@ export function AdaptiveIntelligence() {
               <meter min={0} max={metric.latency ? latencyScale : 1} value={value ?? 0} aria-label={metric.name + ", " + arm.name} />
               <strong>{display}</strong></div>;
           })}
-        </div>)}
+        </div>)}</div>
+        {benchmark.development_reference && <div className="adaption-table"><table>
+          <caption>Development and independent evaluation · frozen no-example candidate</caption>
+          <thead><tr><th scope="col">Metric</th><th scope="col">Development</th><th scope="col">Independent</th></tr></thead>
+          <tbody>{[
+            { label: "Evidence precision", key: "precision" },
+            { label: "Evidence recall", key: "recall" },
+            { label: "Evidence F1", key: "f1" },
+          ].map(({ label, key }) => <tr key={key}><th scope="row">{label}</th>
+            <td>{percent(benchmark.development_reference?.critical_evidence[key as "precision" | "recall" | "f1"])}</td>
+            <td>{percent(arms[0]?.[1].critical_evidence[key as "precision" | "recall" | "f1"])}</td></tr>)}
+            <tr><th scope="row">Grounded premise F1</th><td>{percent(benchmark.development_reference.canonical_premise.f1)}</td><td>{percent(arms[0]?.[1].canonical_premise.f1)}</td></tr>
+          </tbody></table></div>}
         <details><summary>Evidence F1 by mechanism</summary>
           <div className="adaption-table"><table><thead><tr><th scope="col">Mechanism</th>
             {arms.map(([letter]) => <th scope="col" key={letter}>{letter}</th>)}
@@ -160,8 +167,29 @@ export function AdaptiveIntelligence() {
           </tbody></table></div>
         </details>
       </div>}
+      {!benchmark && <Empty title="No recorded independent evaluation is available" />}
+      <details className="research-details"><summary>Adaption data and example comparison</summary>
+        <p className="muted">Adaption {data.connection ? "HTTP " + data.connection.http_status + " at " + data.connection.observed_at : "unverified"}
+          {data.connection?.available_credits != null && " · " + data.connection.available_credits + " available credits (observed balance)"}</p>
+        <h3>Dataset versions</h3>
+        {data.dataset_versions.length ? <ul>{data.dataset_versions.map(item => <li key={item.version}>
+          <code>{item.version.slice(0, 16)}</code> · {item.rows} rows · {item.status}
+          {item.dataset_id && " · " + item.dataset_id}{item.run_id && " · " + item.run_id}</li>)}</ul> : <p>No new dataset version has been recorded.</p>}
+        {data.history.map(item => <article className="research-record" key={item.run_id}>
+          <h3>Reviewed Adaptive Data export</h3><p>Dataset <code>{item.dataset_id}</code> · {item.status}</p>
+          <p>Run <code>{item.run_id}</code></p>
+          {item.validation && <p>{item.validation.original_rows} original · {item.validation.adapted_rows} adapted · {item.validation.accepted_rows} accepted · {item.validation.rejected_rows} rejected</p>}
+          {item.credit_balance_observations && <p>Observed balance {item.credit_balance_observations.before ?? "unknown"} → {item.credit_balance_observations.current} credits. Settled usage unavailable.</p>}
+        </article>)}
+        {benchmark?.historical_15_case_comparison && <div className="adaption-table"><table>
+          <caption>Archived Adaption ablation · {benchmark.historical_15_case_comparison.cases} cases</caption>
+          <thead><tr><th scope="col">Configuration</th><th scope="col">Evidence F1</th><th scope="col">Premise F1</th></tr></thead>
+          <tbody>{Object.entries(benchmark.historical_15_case_comparison.arms).map(([id, arm]) =>
+            <tr key={id}><th scope="row">{arm.name}</th><td>{percent(arm.critical_evidence.f1)}</td><td>{percent(arm.canonical_premise.f1)}</td></tr>)}</tbody>
+        </table></div>}
+        {benchmark?.frozen_candidate_sha256 && <p className="muted">The recorded 60-case development ablation found 76/83 exact targets without examples and 75/83 with either matched original or Adaption-export examples. Both example arms used identical normalized content.</p>}
+      </details>
       {data.shadow_available && <ShadowObservations refreshAdaptive={load} />}
-      <p>AutoScientist training is pending separate authorization and a provider quote.</p>
       <h3>Human feedback</h3>
       <p>{data.feedback.pending ?? 0} pending · {data.feedback.approved ?? 0} approved · {data.feedback.rejected ?? 0} rejected</p>
       <p>{data.candidates.pending} candidate corrections awaiting review · {data.candidates.approved} shareable approved candidates</p>
@@ -178,5 +206,9 @@ export function AdaptiveIntelligence() {
         </>}
       </article>)}
     </>}
-  </details>;
+  </>;
+  return standalone ? <div className="surface dashboard-panel adaptive-intelligence">{panel}</div>
+    : <details className="adaption-replay adaptive-intelligence" onToggle={e => {
+      if (e.currentTarget.open && !data && !busy) void load();
+    }}><summary>Adaptive Intelligence</summary>{panel}</details>;
 }
