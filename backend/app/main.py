@@ -1,3 +1,4 @@
+import re
 from contextlib import asynccontextmanager, contextmanager
 
 from fastapi import FastAPI, HTTPException, Query
@@ -5,7 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import AwareDatetime
 
 from .config import get_settings
-from .engine import ReasoningEngine
+from .engine import CONNECTION_CEILING, ReasoningEngine, request_scope
 from .models import (
     AskRequest,
     AskResponse,
@@ -21,15 +22,17 @@ from .models import (
 from .replay import run_replay
 from .providers import build_providers
 from .postgres import PostgresRepository
+from .registry import PREMISE_REGISTRY
 from .seed import seed
 from .services import ask, ingest
 from .store import store
 
 
 settings = get_settings()
-seed(store)
+if settings.seed_demo:
+    seed(store)
 providers = build_providers(settings)
-repository = PostgresRepository(settings.database_url) if settings.database_url else None
+repository = PostgresRepository(settings.database_url, seed_demo=settings.seed_demo) if settings.database_url else None
 
 
 @asynccontextmanager
@@ -80,13 +83,51 @@ def answer_evaluation(evaluation_id: str, answer: PremiseAnswer) -> Evaluation:
         evaluation = memory.evaluations[evaluation_id]
         if answer.key not in {q.premise_key for q in evaluation.questions}:
             raise HTTPException(422, "Answer does not match an open premise question")
+        if answer.key == CONNECTION_CEILING:
+            unit = PREMISE_REGISTRY[answer.key].unit
+            value = answer.value
+            if (type(value) not in (int, float) or value < 0
+                    or (isinstance(value, float) and not value.is_integer())
+                    or answer.unit not in (None, unit)):
+                raise HTTPException(422, "Enter a non-negative whole number of connections")
+            quote = answer.evidence.quote
+            amounts = {
+                amount.replace(",", "") for amount in re.findall(r"(?<![\w.])\d+(?:,\d{3})*(?![\w.,]\d|\w)", quote)
+            }
+            if (str(int(value)) not in amounts
+                    or not re.search(r"\b(?:ceiling|limit|max(?:imum)?|capacity|supports?)\b", quote, re.I)
+                    or not all(field.strip() for field in answer.evidence.model_dump().values())):
+                raise HTTPException(422, "Provide a source excerpt that states the connection ceiling")
+            document = memory.documents.get(answer.evidence.document_id)
+            if document and (document.project != evaluation.request.project or quote not in document.content):
+                raise HTTPException(422, "The quote must occur in the cited upload for this project")
+            if any(
+                experience.project != evaluation.request.project
+                and any(c.document_id == answer.evidence.document_id for c in experience.citations)
+                for experience in memory.experiences.values()
+            ):
+                raise HTTPException(422, "A historical experience from another project cannot confirm this ceiling")
+            # A stored extraction also carries scope and a typed value. Reusing
+            # it as evidence must respect both.
+            cited = [
+                revision for revision in memory.premises
+                if document and revision.evidence
+                and revision.evidence.document_id == document.id and revision.evidence.quote == quote
+            ]
+            if cited and not any(
+                revision.key == answer.key and revision.value == value
+                and revision.scope.compatible_with(request_scope(evaluation.request))
+                for revision in cited
+            ):
+                raise HTTPException(422, "The cited premise must support this value and scope")
+            answer = answer.model_copy(update={"unit": unit, "value": int(value)})
         return ReasoningEngine(memory).answer(evaluation, answer)
 
 
 @app.post("/api/documents/ingest", response_model=IngestResponse)
 def ingest_document(request: IngestRequest) -> IngestResponse:
     with records(write=True) as memory:
-        return ingest(memory, ReasoningEngine(memory), request)
+        return ingest(memory, ReasoningEngine(memory), request, providers)
 
 
 @app.get("/api/premises/history", response_model=list[PremiseRevision])

@@ -65,6 +65,16 @@ class MemoryStore:
         items = [p for p in self.premises if key is None or p.key == key]
         return sorted(items, key=lambda item: (item.key, item.known_at, item.valid_from))
 
+    def find_experience(self, premise_key: str, service: str, as_of: datetime) -> Experience | None:
+        candidates = (
+            item for item in self.experiences.values()
+            if premise_key in item.premise_keys and item.citations
+            and item.known_at <= as_of and item.event_date <= as_of
+        )
+        return max(candidates, key=lambda item: (
+            item.service.casefold() == service.casefold(), item.event_date, item.known_at, item.id,
+        ), default=None)
+
 
 store = MemoryStore()
 

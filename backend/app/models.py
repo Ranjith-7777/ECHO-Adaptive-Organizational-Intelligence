@@ -178,6 +178,8 @@ class IngestRequest(BaseModel):
     doc_date: AwareDatetime
     content: str = Field(min_length=10)
     doc_type: str = "text"
+    service: str | None = Field(default=None, min_length=1)
+    environment: str | None = Field(default=None, min_length=1)
     access_roles: list[str] = Field(default_factory=lambda: ["member"])
 
 

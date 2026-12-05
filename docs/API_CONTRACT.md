@@ -8,11 +8,21 @@ All routes are rooted at `/api`. JSON uses ISO-8601 timestamps and stable string
 - `POST /guard/evaluations/{id}/answer` accepts one evidence-backed premise answer. It appends a premise revision and returns the updated evaluation.
 - `GET /guard/evaluations/{id}` returns a prior result.
 
+For a draft with replica count and connections per replica, Guard retrieves a stored experience tied to `db.max_connections`. Matching service takes priority, followed by event date and recorded date. Both dates must be on or before the evaluation's `as_of` cutoff. The response uses the existing `matched_experience_ids`, `summary`, and `citations` fields. The historical ceiling appears in the explanation. Only a current revision applicable to the draft's scope can set the rule's `threshold`. A scaling draft with no current ceiling gets `VERIFY` even when there is no precedent, in which case the historical citation and match lists are empty.
+
+Connection-ceiling answers accept a non-negative whole number and a source excerpt that states the ceiling. If the source ID belongs to an uploaded document, the quote must appear verbatim in that document and the project must match. The answer is recorded when submitted, independently of its `effective_at` timestamp. A later submission cannot change an evaluation at an earlier `as_of` cutoff.
+
 ## Memory and ingestion
 
 - `POST /documents/ingest` accepts extracted text plus document metadata, persists cited chunks, extracts typed premises and memories, and immediately returns bounded intelligence.
 - `GET /premises/history` accepts optional `key` and `as_of` filters. The cutoff only includes revisions recorded by that time. A Guard evaluation at that cutoff also respects each revision’s effective date.
 - `GET /intelligence` lists Butterfly/Rewind/Antibody events.
+
+Uploads may include optional `service` and `environment` metadata to scope extracted premises. Set `ECHO_SEED_DEMO=false` before starting the API to exercise uploaded memory without demo fixtures. The offline extractor supports connection-exhaustion postmortems with explicit quantities and a sentence connecting scaling to exceeded connections. If an LLM is configured, it can select a mechanism quote from eligible source excerpts. The extractor verifies the selection against those exact excerpts and falls back to its offline choice. Premise values, units, and scopes are derived without the model.
+
+A fictional Orion upload can use `project: "Orion"`, `team: "platform"`, `service: "checkout-api"`, `environment: "production"`, `doc_type: "postmortem"`, and a historical `doc_date`, with this `content`:
+
+> Database ceiling was 100 connections. Each replica opened 25 connections. At 6 replicas we exceeded the database connection ceiling, causing checkout failures.
 
 ## Ask and Replay
 

@@ -5,6 +5,24 @@
 body { margin:0; min-width:320px; min-height:100vh; background:radial-gradient(circle at 70% 0%, #e7efe8 0, transparent 33%), #f4f3ed; }
 button, input, textarea { font:inherit; }
 button { cursor:pointer; }
+button:disabled { cursor:default; }
+.field-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; margin-bottom:16px; }
+.upload-metadata { grid-template-columns:repeat(2,minmax(0,1fr)); margin-bottom:0; }
+.form-stack { display:grid; gap:12px; min-width:0; }
+fieldset.form-stack { margin:0; padding:0; border:0; }
+.field-grid label, .form-stack label { display:grid; gap:5px; font-weight:700; font-size:13px; }
+.field-grid input, .form-stack input, .form-stack select {
+  width:100%; min-width:0; padding:10px; border:1px solid #d7ddd6; border-radius:9px;
+  background:#fff; color:var(--ink); font:inherit; font-weight:400;
+}
+.form-stack .primary, .form-stack .secondary { justify-self:start; }
+.secondary { background:#fff; border:1px solid var(--line); border-radius:9px; color:var(--ink); padding:8px 12px; }
+.question-card h3 { margin:0; font-size:15px; }
+.question-card textarea { min-height:90px; padding:10px; }
+.extraction { padding:12px 0; border-top:1px solid var(--line); overflow-wrap:anywhere; }
+.evidence blockquote { white-space:pre-wrap; overflow-wrap:anywhere; }
+.upload-card .form-stack textarea { margin:0; }
+@media (max-width:520px) { .field-grid, .upload-metadata { grid-template-columns:1fr; } }
 .app-shell { min-height:100vh; display:flex; flex-direction:column; }
 header { height:76px; padding:0 4vw; display:flex; align-items:center; justify-content:space-between; border-bottom:1px solid rgba(24,50,43,.12); background:rgba(251,250,246,.82); backdrop-filter:blur(16px); position:sticky; top:0; z-index:10; }
 .brand { display:flex; align-items:center; gap:11px; text-decoration:none; color:var(--ink); }

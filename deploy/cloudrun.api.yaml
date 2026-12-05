@@ -17,6 +17,12 @@ spec:
                   key: latest
             - name: ECHO_LLM_PROVIDER
               value: disabled
+            - name: ECHO_EMBEDDING_PROVIDER
+              value: local
+            - name: ECHO_SEED_DEMO
+              value: "false"
+            - name: ECHO_CORS_ORIGINS
+              value: https://WEB_HOST
           resources:
             limits:
               cpu: "1"

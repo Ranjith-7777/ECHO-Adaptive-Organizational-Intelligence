@@ -15,6 +15,11 @@ def test_ask_cites_or_abstains(client):
     grounded = client.post("/api/ask", json={"question": "Why did checkout scaling fail in Orion?"}).json()
     assert grounded["abstained"] is False
     assert grounded["citations"]
+    assert grounded["answer"].count("Orion:") == 1
+    follow_up = client.post("/api/ask", json={"question": grounded["follow_ups"][0]}).json()
+    assert follow_up["abstained"] is False
+    assert follow_up["citations"]
+    assert "db.max_connections" in follow_up["answer"]
     unknown = client.post("/api/ask", json={"question": "What is the office lunch menu?"}).json()
     assert unknown["abstained"] is True
 

@@ -2,23 +2,24 @@ services:
   db:
     image: pgvector/pgvector:pg16
     environment:
-      POSTGRES_DB: echo
-      POSTGRES_USER: echo
-      POSTGRES_PASSWORD: echo
+      POSTGRES_DB: ${ECHO_POSTGRES_DB:?set ECHO_POSTGRES_DB}
+      POSTGRES_USER: ${ECHO_POSTGRES_USER:?set ECHO_POSTGRES_USER}
+      POSTGRES_PASSWORD: ${ECHO_POSTGRES_PASSWORD:?set ECHO_POSTGRES_PASSWORD}
     ports:
       - "127.0.0.1:${ECHO_DB_PORT:-55432}:5432"
     volumes:
       - echo_pgdata:/var/lib/postgresql/data
       - ./backend/sql:/docker-entrypoint-initdb.d:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U echo -d echo"]
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
       interval: 5s
       timeout: 3s
       retries: 20
   api:
     build: ./backend
     environment:
-      ECHO_DATABASE_URL: postgresql://echo:echo@db:5432/echo
+      ECHO_DATABASE_URL: postgresql://${ECHO_POSTGRES_USER}:${ECHO_POSTGRES_PASSWORD}@db:5432/${ECHO_POSTGRES_DB}
+      ECHO_SEED_DEMO: ${ECHO_SEED_DEMO:-false}
       ECHO_CORS_ORIGINS: http://localhost:5173,http://127.0.0.1:5173
     env_file:
       - path: .env

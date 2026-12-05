@@ -5,7 +5,7 @@ import psycopg
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
-from .models import DocumentRecord, Evaluation, Experience, IntelligenceItem, PremiseRevision
+from .models import Dependency, DocumentRecord, Evaluation, Experience, IntelligenceItem, PremiseRevision, RejectedAlternative
 from .seed import seed
 from .store import MemoryStore
 
@@ -13,8 +13,9 @@ from .store import MemoryStore
 class PostgresRepository:
     """Store the prototype's records in one transaction per API operation."""
 
-    def __init__(self, url: str) -> None:
+    def __init__(self, url: str, *, seed_demo: bool = True) -> None:
         self.url = url
+        self.seed_demo = seed_demo
 
     def initialize(self) -> None:
         schema = Path(__file__).resolve().parents[1] / "sql" / "001_init.sql"
@@ -31,6 +32,10 @@ class PostgresRepository:
                 db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
             memory = MemoryStore()
             seed(memory)
+            demo_experiences = set(memory.experiences)
+            demo_premises = {item.id for item in memory.premises}
+            if not self.seed_demo:
+                memory = MemoryStore()
             stored_experiences = set()
             stored_premises = set()
             for row in db.execute("""
@@ -41,11 +46,15 @@ class PostgresRepository:
                 memory.documents[document.id] = document
             for row in db.execute("SELECT payload FROM experiences ORDER BY id"):
                 experience = Experience.model_validate(row["payload"])
+                if not self.seed_demo and experience.id in demo_experiences:
+                    continue
                 memory.experiences[experience.id] = experience
                 stored_experiences.add(experience.id)
             seeded_premises = {item.id: item for item in memory.premises}
             for row in db.execute("SELECT * FROM premise_revisions ORDER BY known_at, id"):
                 revision = PremiseRevision.model_validate(row)
+                if not self.seed_demo and revision.id in demo_premises:
+                    continue
                 seeded_premises[revision.id] = revision
                 stored_premises.add(revision.id)
             memory.premises = list(seeded_premises.values())
@@ -54,10 +63,17 @@ class PostgresRepository:
                 memory.evaluations[evaluation.id] = evaluation
             for row in db.execute("SELECT payload FROM intelligence_items ORDER BY payload->>'created_at', id"):
                 memory.intelligence.append(IntelligenceItem.model_validate(row["payload"]))
+            for row in db.execute("SELECT payload FROM rejected_alternatives ORDER BY id"):
+                alternative = RejectedAlternative.model_validate(row["payload"])
+                memory.alternatives[alternative.id] = alternative
+            for row in db.execute("SELECT payload FROM dependencies ORDER BY source_key, target_id, target_kind"):
+                memory.dependencies.append(Dependency.model_validate(row["payload"]))
 
             existing = (
                 set(memory.documents), stored_experiences, stored_premises,
                 set(memory.evaluations), {item.id for item in memory.intelligence},
+                set(memory.alternatives),
+                {(item.source_key, item.target_id, item.target_kind) for item in memory.dependencies},
             )
             yield memory
             if write:
@@ -65,7 +81,7 @@ class PostgresRepository:
 
     @staticmethod
     def _insert_new(db, memory: MemoryStore, existing) -> None:
-        documents, experiences, premises, evaluations, intelligence = existing
+        documents, experiences, premises, evaluations, intelligence, alternatives, dependencies = existing
         for item in memory.documents.values():
             if item.id in documents:
                 continue
@@ -83,9 +99,10 @@ class PostgresRepository:
             if item.id in experiences:
                 continue
             db.execute(
-                """INSERT INTO experiences (id, project, service, event_date, known_at, payload)
-                   VALUES (%s, %s, %s, %s, %s, %s)""",
-                (item.id, item.project, item.service, item.event_date, item.known_at,
+                """INSERT INTO experiences (id, document_id, project, service, event_date, known_at, payload)
+                   VALUES (%s, %s, %s, %s, %s, %s, %s)""",
+                (item.id, next((c.document_id for c in item.citations if c.document_id in memory.documents), None),
+                 item.project, item.service, item.event_date, item.known_at,
                  Jsonb(item.model_dump(mode="json"))),
             )
         for item in memory.premises:
@@ -114,4 +131,18 @@ class PostgresRepository:
                 db.execute(
                     "INSERT INTO intelligence_items (id, payload) VALUES (%s, %s)",
                     (item.id, Jsonb(item.model_dump(mode="json"))),
+                )
+        for item in memory.alternatives.values():
+            if item.id not in alternatives:
+                db.execute(
+                    "INSERT INTO rejected_alternatives (id, payload) VALUES (%s, %s)",
+                    (item.id, Jsonb(item.model_dump(mode="json"))),
+                )
+        for item in memory.dependencies:
+            identity = (item.source_key, item.target_id, item.target_kind)
+            if identity not in dependencies:
+                db.execute(
+                    """INSERT INTO dependencies (source_key, target_id, target_kind, payload)
+                       VALUES (%s, %s, %s, %s)""",
+                    (*identity, Jsonb(item.model_dump(mode="json"))),
                 )

@@ -16,6 +16,10 @@ from .models import (
     Verdict,
 )
 from .store import MemoryStore
+from .registry import PREMISE_REGISTRY
+
+
+CONNECTION_CEILING = "db.max_connections"
 
 
 def request_scope(request: EvaluateRequest) -> Scope:
@@ -57,20 +61,33 @@ class ReasoningEngine:
         blocking = False
         comparable = False
         premise_changed = False
+        history_context = ""
 
         replicas = values["replica_count"]
         per_replica = values["connections_per_replica"]
         if replicas is not None and per_replica is not None:
             comparable = True
-            experience = self.store.experiences.get("exp_orion_connections")
-            if experience and experience.known_at <= as_of and experience.event_date <= as_of:
+            experience = self.store.find_experience(CONNECTION_CEILING, request.service, as_of)
+            historical = None
+            if experience:
                 citations.extend(experience.citations)
                 matched.append(experience.id)
-            limit = self.store.latest_revision("db.max_connections", scope, known_at=as_of, valid_at=as_of)
+                historical = next((
+                    revision for revision in reversed(self.store.premise_history(CONNECTION_CEILING))
+                    if revision.scope.project == experience.project
+                    and revision.evidence in experience.citations
+                    and revision.known_at <= experience.known_at
+                    and revision.valid_from <= experience.event_date
+                    and (revision.valid_to is None or experience.event_date < revision.valid_to)
+                ), None)
+                history_context = f" {experience.project} precedent: {experience.root_cause}."
+                if historical:
+                    history_context += f" Its ceiling at the time was {historical.value} {historical.unit}."
+            limit = self.store.latest_revision(CONNECTION_CEILING, scope, known_at=as_of, valid_at=as_of)
             demand = int(replicas) * int(per_replica)
             if limit is None:
                 checks.append(RuleCheck(family="connections", expression="replicas x connections_per_replica <= db.max_connections", observed=f"{replicas} x {per_replica} = {demand}", passed=None))
-                questions.append(Question(premise_key="db.max_connections", prompt="What is the current database connection ceiling for this service and environment?", expected_unit="connections"))
+                questions.append(Question(premise_key=CONNECTION_CEILING, prompt="What is the current database connection ceiling for this service and environment?", expected_unit=PREMISE_REGISTRY[CONNECTION_CEILING].unit))
             else:
                 ceiling = float(limit.value)
                 passed = demand <= ceiling
@@ -78,14 +95,8 @@ class ReasoningEngine:
                 checks.append(RuleCheck(family="connections", expression="replicas x connections_per_replica <= db.max_connections", observed=f"{replicas} x {per_replica} = {demand} connections", threshold=f"{limit.value} {limit.unit or ''}".strip(), passed=passed))
                 if limit.evidence:
                     citations.append(limit.evidence)
-                historical = next((
-                    revision for revision in reversed(self.store.premise_history("db.max_connections"))
-                    if experience and experience.id in matched
-                    and revision.evidence in experience.citations
-                    and revision.known_at <= experience.known_at
-                    and revision.valid_from <= experience.event_date
-                ), None)
-                if previous and historical and historical.value != limit.value:
+                if (previous and historical and historical.value != limit.value
+                        and experience.id in previous.matched_experience_ids):
                     premise_changed = True
 
         for family, left_key, right_key, expression, left_label, right_label in (
@@ -104,25 +115,26 @@ class ReasoningEngine:
                     blocking = blocking or not passed
                     checks.append(RuleCheck(family=family, expression=expression, observed=str(left), threshold=str(right), passed=passed))
 
-        citations = list({(c.document_id, c.locator): c for c in citations}.values())
+        citations = list({(c.document_id, c.locator, c.quote): c for c in citations}.values())
         if not comparable:
             verdict, summary = Verdict.SILENT, "No supported risk rule matched this draft."
         elif questions:
-            verdict, summary = Verdict.VERIFY, "A relevant historical failure was found, but a current premise needs evidence before a safe verdict."
+            verdict, summary = Verdict.VERIFY, "A current premise needs evidence before a safe verdict."
         elif blocking:
             verdict, summary = Verdict.BLOCK, "At least one deterministic capacity or policy constraint is violated."
         elif premise_changed:
             verdict, summary = Verdict.PREMISE_CHANGED, "The earlier premise has changed; the historical warning is retained as context but no longer blocks this proposal."
         else:
             verdict, summary = Verdict.CLEAR, "All applicable deterministic checks pass with the currently evidenced premises."
-        evaluation = Evaluation(request=request, verdict=verdict, summary=summary, checks=checks, questions=questions, citations=citations, matched_experience_ids=matched)
+        evaluation = Evaluation(request=request, verdict=verdict, summary=summary + history_context, checks=checks, questions=questions, citations=citations, matched_experience_ids=matched)
         if record:
             self.store.evaluations[evaluation.id] = evaluation
         return evaluation
 
     def answer(self, evaluation: Evaluation, answer: PremiseAnswer) -> Evaluation:
         scope = request_scope(evaluation.request)
-        prior = self.store.latest_revision(answer.key, scope)
+        known_at = datetime.now(timezone.utc)
+        prior = self.store.latest_revision(answer.key, scope, known_at=known_at, valid_at=known_at)
         revision = PremiseRevision(
             key=answer.key,
             value=answer.value,
@@ -130,14 +142,17 @@ class ReasoningEngine:
             scope=scope,
             evidence=answer.evidence,
             valid_from=answer.effective_at,
-            known_at=datetime.now(timezone.utc),
-            is_registry_key=True,
+            known_at=known_at,
+            is_registry_key=answer.key in PREMISE_REGISTRY,
         )
         self.store.add_revision(revision)
         updated = self.evaluate(evaluation.request.model_copy(update={"as_of": None}), previous=evaluation)
         updated.answered_revision_id = revision.id
-        if prior and prior.value != revision.value and updated.verdict == Verdict.CLEAR:
+        if (prior and prior.value != revision.value and revision.valid_from <= known_at
+                and updated.verdict == Verdict.CLEAR
+                and self.store.latest_revision(answer.key, scope, known_at=known_at, valid_at=known_at) == revision):
             updated.verdict = Verdict.PREMISE_CHANGED
+            updated.summary = "The current scoped premise changed and all applicable checks now pass. " + updated.summary
         self.store.evaluations[updated.id] = updated
         return updated
 

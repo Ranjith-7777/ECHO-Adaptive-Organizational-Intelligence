@@ -1,6 +1,74 @@
-import { render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
+
+const fetchMock = vi.fn<typeof fetch>();
+const citation = {
+  document_id: "doc_uploaded",
+  title: "Database incident",
+  locator: "Capacity report, paragraph 2",
+  quote: "The database supports 100 concurrent connections.",
+};
+const verification = {
+  id: "eval_original",
+  verdict: "VERIFY",
+  summary: "A current premise needs evidence.",
+  checks: [{ family: "connections", expression: "demand <= ceiling", observed: "6 x 25 = 150", threshold: null, passed: null }],
+  citations: [{ ...citation, document_id: "doc_history", title: "Orion history", quote: "Scaling exhausted the pool." }],
+  questions: [{ premise_key: "db.max_connections", prompt: "What is the current connection ceiling?", expected_unit: "connections" }],
+};
+const blocked = {
+  ...verification,
+  id: "eval_updated",
+  verdict: "BLOCK",
+  summary: "The server found a capacity violation.",
+  checks: [{ ...verification.checks[0], threshold: "100 connections", passed: false }],
+  citations: [citation],
+  questions: [],
+};
+const changed = {
+  ...blocked,
+  id: "eval_corrected",
+  verdict: "PREMISE_CHANGED",
+  summary: "The current scoped premise changed and all checks pass.",
+  checks: [{ ...verification.checks[0], threshold: "500 connections", passed: true }],
+};
+
+function reply(body: unknown, status = 200) {
+  return Response.json(body, { status });
+}
+
+function change(label: string, value: string) {
+  fireEvent.change(screen.getByRole("textbox", { name: label }), { target: { value } });
+}
+
+function click(name: string) {
+  fireEvent.click(screen.getByRole("button", { name }));
+}
+
+function expectRequest(path: string, payload: unknown) {
+  const [url, init] = fetchMock.mock.lastCall!;
+  expect(new URL(String(url), "http://localhost").pathname).toBe(path);
+  expect(init?.method).toBe("POST");
+  expect(JSON.parse(String(init?.body))).toEqual(payload);
+}
+
+function fillMetadata() {
+  change("Title", citation.title);
+  change("Project", "Atlas");
+  change("Team", "platform");
+  fireEvent.change(screen.getByLabelText("Document date"), { target: { value: "2026-12-01" } });
+}
+
+beforeEach(() => {
+  fetchMock.mockReset();
+  vi.stubGlobal("fetch", fetchMock);
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
 describe("ECHO shell", () => {
   it("shows the decision workspace and closed navigation", () => {
@@ -8,6 +76,139 @@ describe("ECHO shell", () => {
     expect(screen.getByRole("heading", { name: "Decision workspace" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Ask ECHO" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Replay" })).toBeInTheDocument();
+  });
+});
+
+describe("Guard verification", () => {
+  it("validates and submits real source details, then renders the server's updated verdict", async () => {
+    fetchMock.mockResolvedValueOnce(reply(verification))
+      .mockResolvedValueOnce(reply({ detail: "Answer does not match an open premise question" }, 422))
+      .mockResolvedValueOnce(reply(blocked))
+      .mockResolvedValueOnce(reply(changed));
+    render(<App />);
+    change("Project", "Apollo");
+    change("Service", "checkout-v2");
+    change("Environment", "staging");
+    change("Architecture proposal", "Scale to 6 replicas with 25 connections per replica.");
+    click("Check organizational memory");
+
+    expect(await screen.findByText("Verify first")).toBeInTheDocument();
+    expect(screen.getByText("6 x 25 = 150")).toBeInTheDocument();
+    expect(screen.getByText(/Scaling exhausted the pool/)).toBeInTheDocument();
+    expectRequest("/api/guard/evaluate", {
+      project: "Apollo", service: "checkout-v2", environment: "staging",
+      text: "Scale to 6 replicas with 25 connections per replica.",
+    });
+
+    const answer = screen.getByRole("spinbutton", { name: "Answer (connections)" });
+    expect(answer).toHaveValue(null);
+    click("Submit answer");
+    expect(screen.getByRole("alert")).toHaveTextContent("Enter a non-negative whole number");
+    fireEvent.change(answer, { target: { value: "100" } });
+    click("Submit answer");
+    expect(screen.getByRole("alert")).toHaveTextContent("Enter the source ID");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    change("Source ID", citation.document_id);
+    change("Source title", citation.title);
+    change("Source location", citation.locator);
+    change("Source excerpt", citation.quote);
+    click("Submit answer");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Answer does not match an open premise question");
+    click("Submit answer");
+    expect(await screen.findByText("Block")).toBeInTheDocument();
+    expect(screen.getByText("limit 100 connections")).toBeInTheDocument();
+    expect(screen.getByText("Failed")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Submit answer" })).toBeInTheDocument();
+    expectRequest("/api/guard/evaluations/eval_original/answer", {
+      key: "db.max_connections", value: 100, unit: "connections", evidence: citation,
+    });
+
+    fireEvent.change(screen.getByRole("spinbutton", { name: "Answer (connections)" }), { target: { value: "500" } });
+    fireEvent.change(screen.getByLabelText("Effective date (optional)"), { target: { value: "2026-04-03" } });
+    change("Source ID", "atlas-correction");
+    change("Source title", "Atlas corrected capacity report");
+    change("Source location", "Capacity correction");
+    change("Source excerpt", "Atlas database ceiling is 500 connections.");
+    click("Submit answer");
+    expect(await screen.findByText("Premise changed")).toBeInTheDocument();
+    expect(screen.getByText("limit 500 connections")).toBeInTheDocument();
+    expectRequest("/api/guard/evaluations/eval_original/answer", {
+      key: "db.max_connections", value: 500, unit: "connections", effective_at: "2026-04-03T00:00:00.000Z",
+      evidence: { document_id: "atlas-correction", title: "Atlas corrected capacity report", locator: "Capacity correction", quote: "Atlas database ceiling is 500 connections." },
+    });
+
+    change("Service", "billing");
+    expect(screen.queryByText("Block")).not.toBeInTheDocument();
+    expect(screen.getByText("No verdict for the current draft")).toBeInTheDocument();
+  });
+
+  it("discards a pending evaluation when the draft is edited", async () => {
+    let finish!: (response: Response) => void;
+    fetchMock.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+    render(<App />);
+    click("Check organizational memory");
+    change("Architecture proposal", "Change footer links and update the copyright.");
+    await act(async () => finish(reply(verification)));
+    expect(screen.queryByText("Verify first")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Check organizational memory" })).toBeEnabled();
+  });
+});
+
+describe("Memory ingestion", () => {
+  const metadata = { title: citation.title, project: "Atlas", team: "platform", doc_date: "2026-12-01T00:00:00.000Z", doc_type: "postmortem" };
+  const extraction = {
+    document: { ...metadata, id: citation.document_id, content: citation.quote },
+    extracted_premises: [{ id: "prem_1", key: "db.max_connections", operator: "eq", value: 100, unit: "connections",
+      scope: { service: "checkout-api", environment: "production" }, evidence: citation }],
+    intelligence: [],
+    flagged_new_registry_keys: ["infra.pool_size"],
+  };
+
+  it("ingests pasted text and sends the exact returned evidence from the selected source", async () => {
+    fetchMock.mockResolvedValueOnce(reply(verification)).mockResolvedValueOnce(reply([]))
+      .mockResolvedValueOnce(reply(extraction)).mockResolvedValueOnce(reply(blocked));
+    render(<App />);
+    click("Check organizational memory");
+    await screen.findByText("Verify first");
+    click("Memory");
+    fillMetadata();
+    change("Service (optional)", "checkout-api");
+    change("Environment (optional)", "production");
+    change("Postmortem text", citation.quote);
+    click("Ingest and analyze");
+    expect(await screen.findByText("db.max_connections")).toBeInTheDocument();
+    expect(screen.getByText(/The database supports 100 concurrent connections/, { selector: "blockquote" })).toBeVisible();
+    expect(screen.getByText(/infra.pool_size/)).toBeVisible();
+    expectRequest("/api/documents/ingest", { ...metadata, service: "checkout-api", environment: "production", content: citation.quote });
+
+    click("Workspace");
+    fireEvent.change(screen.getByRole("combobox", { name: "Evidence source" }), { target: { value: "prem_1" } });
+    click("Submit answer");
+    expect(await screen.findByText("Block")).toBeInTheDocument();
+    expectRequest("/api/guard/evaluations/eval_original/answer", {
+      key: "db.max_connections", value: 100, unit: "connections", evidence: citation,
+    });
+  });
+
+  it("reads a plain-text file and shows an API validation error before a successful retry", async () => {
+    fetchMock.mockResolvedValueOnce(reply([]))
+      .mockResolvedValueOnce(reply({ detail: [{ loc: ["body", "content"], msg: "Invalid document" }] }, 422))
+      .mockResolvedValueOnce(reply({ ...extraction, extracted_premises: [] }));
+    render(<App />);
+    click("Memory");
+    click("Ingest and analyze");
+    expect(screen.getByRole("alert")).toHaveTextContent("Enter a title, project, team, and valid document date");
+    fillMetadata();
+    const file = new File([citation.quote], "incident.txt", { type: "text/plain" });
+    // jsdom's File does not implement Blob.text().
+    Object.defineProperty(file, "text", { value: async () => citation.quote });
+    fireEvent.change(screen.getByLabelText("Or choose a plain-text file"), { target: { files: [file] } });
+    click("Ingest and analyze");
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("content: Invalid document"));
+    expectRequest("/api/documents/ingest", { ...metadata, content: citation.quote });
+    click("Ingest and analyze");
+    expect(await screen.findByText("The server returned no extracted premises.")).toBeVisible();
   });
 });
 

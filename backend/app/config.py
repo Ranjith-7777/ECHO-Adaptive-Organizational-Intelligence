@@ -7,6 +7,7 @@ class Settings(BaseSettings):
 
     env: str = "development"
     database_url: str | None = None
+    seed_demo: bool = True
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
     llm_provider: str = "disabled"
     llm_model: str = ""

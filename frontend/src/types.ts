@@ -7,11 +7,54 @@ export interface Citation {
   quote: string;
 }
 
+export interface EvaluateRequest {
+  project: string;
+  service: string;
+  environment: string;
+  text: string;
+}
+
+export interface PremiseAnswer {
+  key: string;
+  value: number | string | boolean;
+  unit: string | null;
+  effective_at?: string;
+  evidence: Citation;
+}
+
+export interface IngestRequest {
+  title: string;
+  team: string;
+  project: string;
+  doc_date: string;
+  content: string;
+  doc_type: "postmortem";
+  service?: string;
+  environment?: string;
+}
+
+export interface PremiseRevision {
+  id: string;
+  key: string;
+  operator: "eq" | "ne" | "lt" | "lte" | "gt" | "gte";
+  value: PremiseAnswer["value"];
+  unit: string | null;
+  scope: { service: string | null; environment: string | null };
+  evidence: Citation | null;
+}
+
+export interface IngestResponse {
+  document: IngestRequest & { id: string };
+  extracted_premises: PremiseRevision[];
+  intelligence: IntelligenceItem[];
+  flagged_new_registry_keys: string[];
+}
+
 export interface RuleCheck {
   family: "connections" | "rate_limit" | "budget";
   expression: string;
   observed: string;
-  threshold?: string;
+  threshold: string | null;
   passed: boolean | null;
 }
 
@@ -20,9 +63,9 @@ export interface Evaluation {
   verdict: Verdict;
   summary: string;
   checks: RuleCheck[];
-  questions: { premise_key: string; prompt: string; expected_unit?: string }[];
+  questions: { premise_key: string; prompt: string; expected_unit: string | null }[];
   citations: Citation[];
-  answered_revision_id?: string;
+  answered_revision_id?: string | null;
 }
 
 export interface IntelligenceItem {

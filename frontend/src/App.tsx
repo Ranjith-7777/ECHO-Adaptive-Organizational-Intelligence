@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { FormEvent } from "react";
 import { api } from "./api";
-import type { Citation, Evaluation, IntelligenceItem, ReplayMetrics, Verdict } from "./types";
+import type { Citation, EvaluateRequest, Evaluation, IngestResponse, IntelligenceItem, PremiseAnswer, PremiseRevision, ReplayMetrics, Verdict } from "./types";
 
 type Tab = "Workspace" | "Ask ECHO" | "Memory" | "Replay";
 
@@ -14,10 +15,10 @@ const verdictLabel: Record<Verdict, string> = {
   SILENT: "Quiet",
 };
 
-function Evidence({ citations }: { citations: Citation[] }) {
+function Evidence({ citations, expanded = false }: { citations: Citation[]; expanded?: boolean }) {
   if (!citations.length) return null;
   return <div className="evidence-stack">
-    {citations.map((citation) => <details key={`${citation.document_id}-${citation.locator}`} className="evidence">
+    {citations.map((citation) => <details key={`${citation.document_id}-${citation.locator}`} className="evidence" open={expanded || undefined}>
       <summary><span>Evidence</span>{citation.title}</summary>
       <blockquote>“{citation.quote}”</blockquote>
       <small>{citation.locator}</small>
@@ -29,52 +30,189 @@ function StatusPill({ verdict }: { verdict: Verdict }) {
   return <span className={`status status-${verdict.toLowerCase()}`}><i />{verdictLabel[verdict]}</span>;
 }
 
-function Workspace() {
-  const [draft, setDraft] = useState(initialDraft);
-  const [evaluation, setEvaluation] = useState<Evaluation | null>(null);
-  const [ceiling, setCeiling] = useState("500");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+function errorMessage(error: unknown, fallback: string) {
+  return error instanceof Error ? error.message : fallback;
+}
 
-  async function check() {
-    setBusy(true); setError("");
-    try { setEvaluation(await api.evaluate(draft)); } catch (err) { setError(err instanceof Error ? err.message : "Evaluation failed"); }
-    finally { setBusy(false); }
+const emptyCitation = { document_id: "", title: "", locator: "", quote: "" };
+
+function VerificationForm({ question, sources, busy, onAnswer }: {
+  question: Evaluation["questions"][number];
+  sources: PremiseRevision[];
+  busy: boolean;
+  onAnswer: (answer: PremiseAnswer) => Promise<void>;
+}) {
+  const [value, setValue] = useState("");
+  const [effectiveDate, setEffectiveDate] = useState("");
+  const [sourceId, setSourceId] = useState("");
+  const [manual, setManual] = useState<Citation>(emptyCitation);
+  const [error, setError] = useState("");
+  const options = sources.filter((item) => item.key === question.premise_key && item.evidence?.quote.trim());
+  const selected = options.find((item) => item.id === sourceId);
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    const numericValue = Number(value);
+    const wholeConnections = question.expected_unit === "connections";
+    if (!selected && (!value.trim() || !Number.isFinite(numericValue) || numericValue < 0
+      || (wholeConnections && !Number.isInteger(numericValue)))) {
+      setError(wholeConnections ? "Enter a non-negative whole number of connections." : "Enter a non-negative number for the premise.");
+      return;
+    }
+    const evidence = selected?.evidence ?? {
+      document_id: manual.document_id.trim(),
+      title: manual.title.trim(),
+      locator: manual.locator.trim(),
+      quote: manual.quote,
+    };
+    if (!Object.values(evidence).every((field) => field.trim())) {
+      setError("Enter the source ID, title, location, and a verbatim excerpt.");
+      return;
+    }
+    const effectiveAt = effectiveDate ? new Date(`${effectiveDate}T00:00:00Z`) : null;
+    if (effectiveAt && !Number.isFinite(effectiveAt.getTime())) {
+      setError("Enter a valid effective date.");
+      return;
+    }
+    setError("");
+    try {
+      await onAnswer({
+        key: question.premise_key,
+        value: selected?.value ?? numericValue,
+        unit: selected ? selected.unit : question.expected_unit,
+        ...(effectiveAt && { effective_at: effectiveAt.toISOString() }),
+        evidence,
+      });
+    } catch (err) {
+      setError(errorMessage(err, "Could not submit the verification answer."));
+    }
   }
 
-  async function answer() {
-    if (!evaluation) return;
-    setBusy(true); setError("");
-    try { setEvaluation(await api.answer(evaluation.id, Number(ceiling))); } catch (err) { setError(err instanceof Error ? err.message : "Answer failed"); }
-    finally { setBusy(false); }
+  return <form className="question-card form-stack" onSubmit={submit} noValidate>
+    <h3>{question.prompt}</h3>
+    <fieldset className="form-stack" disabled={busy}>
+      {!!options.length && <label>Evidence source
+        <select value={sourceId} onChange={(e) => setSourceId(e.target.value)}>
+          <option value="">Enter source details</option>
+          {options.map((item) => <option key={item.id} value={item.id}>{item.evidence?.title} · {String(item.value)} {item.unit}</option>)}
+        </select>
+      </label>}
+      {!selected && <label>Answer{question.expected_unit ? ` (${question.expected_unit})` : ""}
+        <input type="number" min="0" step={question.expected_unit === "connections" ? 1 : "any"} value={value} onChange={(e) => setValue(e.target.value)} />
+      </label>}
+      <label>Effective date (optional)<input type="date" value={effectiveDate} onChange={(e) => setEffectiveDate(e.target.value)} /></label>
+      {selected?.evidence ? <Evidence citations={[selected.evidence]} expanded /> : <>
+        <label>Source ID<input value={manual.document_id} onChange={(e) => setManual({ ...manual, document_id: e.target.value })} /></label>
+        <label>Source title<input value={manual.title} onChange={(e) => setManual({ ...manual, title: e.target.value })} /></label>
+        <label>Source location<input value={manual.locator} onChange={(e) => setManual({ ...manual, locator: e.target.value })} /></label>
+        <label>Source excerpt<textarea value={manual.quote} onChange={(e) => setManual({ ...manual, quote: e.target.value })} /></label>
+      </>}
+      <button className="primary">Submit answer</button>
+    </fieldset>
+    {error && <p className="error" role="alert">{error}</p>}
+  </form>;
+}
+
+function Workspace({ uploads }: { uploads: IngestResponse[] }) {
+  const [draft, setDraft] = useState<EvaluateRequest>({
+    project: "Atlas", service: "checkout-api", environment: "production", text: initialDraft,
+  });
+  const [evaluation, setEvaluation] = useState<Evaluation | null>(null);
+  const [verification, setVerification] = useState<{ evaluationId: string; question: Evaluation["questions"][number] } | null>(null);
+  const [checkedUploadCount, setCheckedUploadCount] = useState(0);
+  const [pending, setPending] = useState<"check" | "answer" | null>(null);
+  const [error, setError] = useState("");
+  const draftVersion = useRef(0);
+
+  function edit(field: keyof EvaluateRequest, value: string) {
+    draftVersion.current += 1;
+    setDraft((previous) => ({ ...previous, [field]: value }));
+    setEvaluation(null);
+    setVerification(null);
+    setError("");
+  }
+
+  async function check(event: FormEvent) {
+    event.preventDefault();
+    if (pending) return;
+    const payload = {
+      project: draft.project.trim(), service: draft.service.trim(),
+      environment: draft.environment.trim(), text: draft.text.trim(),
+    };
+    setEvaluation(null);
+    if (!payload.project || !payload.service || !payload.environment || payload.text.length < 10) {
+      setError("Enter a project, service, environment, and proposal of at least 10 characters.");
+      return;
+    }
+    const version = draftVersion.current;
+    setPending("check");
+    setError("");
+    try {
+      const result = await api.evaluate(payload);
+      if (version === draftVersion.current) {
+        setEvaluation(result);
+        setVerification(result.questions[0] ? { evaluationId: result.id, question: result.questions[0] } : null);
+        setCheckedUploadCount(uploads.length);
+      }
+    } catch (err) {
+      if (version === draftVersion.current) setError(errorMessage(err, "Could not check the draft."));
+    } finally {
+      setPending(null);
+    }
+  }
+
+  async function answer(payload: PremiseAnswer) {
+    if (!evaluation || !verification || pending) return;
+    const version = draftVersion.current;
+    setPending("answer");
+    try {
+      const result = await api.answer(verification.evaluationId, payload);
+      if (version === draftVersion.current) {
+        setEvaluation(result);
+        setCheckedUploadCount(uploads.length);
+      }
+    } finally {
+      setPending(null);
+    }
   }
 
   return <div className="workspace-grid">
-    <section className="editor-panel">
-      <div className="eyebrow">ATLAS · ARCHITECTURE PROPOSAL</div>
+    <form className="editor-panel" onSubmit={check} noValidate>
+      <div className="eyebrow">ARCHITECTURE PROPOSAL</div>
       <h1>Decision workspace</h1>
       <p className="lede">Write the plan. ECHO quietly checks it against your organization’s evidenced memory.</p>
-      <textarea aria-label="Architecture proposal" value={draft} onChange={(e) => setDraft(e.target.value)} />
-      <div className="editor-footer">
-        <span>{draft.length} characters</span>
-        <button className="primary" onClick={check} disabled={busy}>{busy ? "Checking…" : "Check organizational memory"}</button>
+      <div className="field-grid">
+        <label>Project<input value={draft.project} onChange={(e) => edit("project", e.target.value)} /></label>
+        <label>Service<input value={draft.service} onChange={(e) => edit("service", e.target.value)} /></label>
+        <label>Environment<input value={draft.environment} onChange={(e) => edit("environment", e.target.value)} /></label>
       </div>
-      {error && <p className="error">{error}</p>}
-    </section>
+      <textarea aria-label="Architecture proposal" value={draft.text} onChange={(e) => edit("text", e.target.value)} />
+      <div className="editor-footer">
+        <span>{draft.text.length} characters</span>
+        <button className="primary" disabled={pending !== null}>{pending === "check" ? "Checking…" : "Check organizational memory"}</button>
+      </div>
+      {error && <p className="error" role="alert">{error}</p>}
+    </form>
     <aside className="memory-panel">
       <div className="panel-heading"><div><div className="eyebrow">ECHO GUARD</div><h2>Memory signal</h2></div>{evaluation && <StatusPill verdict={evaluation.verdict} />}</div>
-      {!evaluation ? <div className="quiet-state"><div className="orb">e</div><h3>Listening quietly</h3><p>No verdict exists until you check this draft. Unrelated proposals stay silent.</p></div> : <>
+      {pending && <p role="status">{pending === "check" ? "Checking the submitted draft…" : "Submitting the verification answer…"}</p>}
+      {!evaluation ? <div className="quiet-state"><div className="orb">e</div><h3>No verdict for the current draft</h3><p>Check organizational memory to evaluate this proposal.</p></div> : <>
+        {checkedUploadCount !== uploads.length && <p role="status">Memory has changed since this verdict. Check again to evaluate against the latest uploads.</p>}
         <div className={`verdict-card verdict-${evaluation.verdict.toLowerCase()}`}>
           <p>{evaluation.summary}</p>
           {evaluation.checks.map((check) => <div className="equation" key={check.family}>
             <span>{check.expression}</span><strong>{check.observed}</strong>{check.threshold && <em>limit {check.threshold}</em>}
+            <span>{check.passed == null ? "Pending evidence" : check.passed ? "Passed" : "Failed"}</span>
           </div>)}
         </div>
-        {evaluation.questions.map((question) => <div className="question-card" key={question.premise_key}>
-          <label htmlFor="ceiling">{question.prompt}</label>
-          <div className="answer-row"><input id="ceiling" type="number" value={ceiling} onChange={(e) => setCeiling(e.target.value)} /><span>{question.expected_unit}</span><button onClick={answer} disabled={busy}>Use evidence</button></div>
-          <small>Try 100 to see BLOCK, or 500 to preserve the old warning as PREMISE_CHANGED.</small>
-        </div>)}
+        {verification && <VerificationForm
+          key={`${verification.evaluationId}-${verification.question.premise_key}-${evaluation.answered_revision_id ?? "open"}`} question={verification.question}
+          sources={uploads.filter((upload) => upload.document.project === draft.project.trim())
+            .flatMap((upload) => upload.extracted_premises)
+            .filter(({ scope }) => (!scope.service || scope.service === draft.service.trim())
+              && (!scope.environment || scope.environment === draft.environment.trim()))}
+          busy={pending !== null} onAnswer={answer}
+        />}
         <Evidence citations={evaluation.citations} />
       </>}
     </aside>
@@ -85,47 +223,181 @@ function Ask() {
   const [question, setQuestion] = useState("Why did checkout scaling fail in Orion?");
   const [result, setResult] = useState<Awaited<ReturnType<typeof api.ask>> | null>(null);
   const [busy, setBusy] = useState(false);
-  async function submit() { setBusy(true); try { setResult(await api.ask(question)); } finally { setBusy(false); } }
+  const [error, setError] = useState("");
+  async function submit() {
+    if (busy) return;
+    setBusy(true);
+    setResult(null);
+    setError("");
+    try { setResult(await api.ask(question)); }
+    catch (err) { setError(errorMessage(err, "Could not ask ECHO.")); }
+    finally { setBusy(false); }
+  }
   return <section className="page-card narrow">
     <div className="eyebrow">CITED ORGANIZATIONAL ANSWERS</div><h1>Ask ECHO</h1>
-    <div className="ask-box"><input aria-label="Question" value={question} onChange={(e) => setQuestion(e.target.value)} onKeyDown={(e) => e.key === "Enter" && submit()} /><button className="primary" onClick={submit}>{busy ? "Searching…" : "Ask"}</button></div>
+    <div className="ask-box"><input aria-label="Question" value={question} disabled={busy} onChange={(e) => { setQuestion(e.target.value); setResult(null); setError(""); }} onKeyDown={(e) => e.key === "Enter" && submit()} /><button className="primary" onClick={submit} disabled={busy}>{busy ? "Searching…" : "Ask"}</button></div>
+    {error && <p className="error" role="alert">{error}</p>}
     {result && <article className="answer"><div className="answer-mark">E</div><div><p>{result.answer}</p><Evidence citations={result.citations} /><div className="followups">{result.follow_ups.map((item) => <button key={item} onClick={() => setQuestion(item)}>{item}</button>)}</div></div></article>}
   </section>;
 }
 
-function Memory() {
-  const [content, setContent] = useState("Managed services are now allowed. The policy change is effective immediately.");
+function Memory({ active, uploads, onIngest }: {
+  active: boolean;
+  uploads: IngestResponse[];
+  onIngest: (result: IngestResponse) => void;
+}) {
+  const [fields, setFields] = useState({ title: "", team: "", project: "", service: "", environment: "", date: "", content: "" });
+  const [file, setFile] = useState<File | null>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
   const [items, setItems] = useState<IntelligenceItem[]>([]);
-  const [message, setMessage] = useState("Upload-triggered intelligence will appear here.");
-  useEffect(() => { api.intelligence().then(setItems).catch(() => undefined); }, []);
-  async function ingest() {
-    const result = await api.ingest({ title: "Cloud policy update", team: "platform", project: "Nexus", doc_date: new Date().toISOString(), content });
-    setItems(result.intelligence);
-    setMessage(`${result.extracted_premises.length} premise revision(s) extracted · ${result.intelligence.length} activation(s)`);
+  const [error, setError] = useState("");
+  const [intelligenceError, setIntelligenceError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const latest = uploads[0];
+  const activations = [...new Map([...uploads.flatMap((upload) => upload.intelligence), ...items]
+    .map((item) => [item.id, item])).values()];
+
+  useEffect(() => {
+    if (!active) return;
+    let current = true;
+    setIntelligenceError("");
+    api.intelligence().then((result) => {
+      if (current) setItems(result);
+    }).catch((err) => {
+      if (current) setIntelligenceError(errorMessage(err, "Could not load Memory activations."));
+    });
+    return () => { current = false; };
+  }, [active]);
+
+  function edit(field: keyof typeof fields, value: string) {
+    setFields((previous) => ({ ...previous, [field]: value }));
+    setError("");
   }
+
+  async function ingest(event: FormEvent) {
+    event.preventDefault();
+    if (busy) return;
+    const { title, project, team } = {
+      title: fields.title.trim(), project: fields.project.trim(), team: fields.team.trim(),
+    };
+    const date = new Date(`${fields.date}T00:00:00Z`);
+    if (!title || !project || !team || !Number.isFinite(date.getTime())) {
+      setError("Enter a title, project, team, and valid document date.");
+      return;
+    }
+    if (file && fields.content.trim()) {
+      setError("Choose either pasted text or a file for this upload.");
+      return;
+    }
+    if (file && file.type !== "text/plain" && !(!file.type && /\.txt$/i.test(file.name))) {
+      setError("Choose a plain-text (.txt) file.");
+      return;
+    }
+    setBusy(true);
+    setError("");
+    try {
+      let content = fields.content;
+      if (file) {
+        try {
+          content = await file.text();
+        } catch {
+          throw new Error("Could not read the selected file. Choose it again or paste its text.");
+        }
+      }
+      if (content.trim().length < 10 || content.includes("\0")) {
+        setError("Provide at least 10 characters of plain-text postmortem content.");
+        return;
+      }
+      onIngest(await api.ingest({
+        title, team, project, doc_date: date.toISOString(), content, doc_type: "postmortem",
+        ...(fields.service.trim() && { service: fields.service.trim() }),
+        ...(fields.environment.trim() && { environment: fields.environment.trim() }),
+      }));
+    } catch (err) {
+      setError(errorMessage(err, "Could not ingest the postmortem."));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return <section className="memory-page">
-    <div className="page-card upload-card"><div className="eyebrow">ECHO VAULT</div><h1>Memory evolves; history remains.</h1><p>Paste a new organizational update. ECHO extracts supported premises and immediately checks what should reactivate.</p><textarea value={content} onChange={(e) => setContent(e.target.value)} /><button className="primary" onClick={ingest}>Ingest and analyze</button><small>{message}</small></div>
-    <div className="activation-list">{items.length ? items.map((item) => <article className="activation" key={item.id}><div className="activation-top"><span className={`mechanism mechanism-${item.mechanism.toLowerCase()}`}>{item.mechanism}</span><StatusPill verdict={item.verdict} /></div><h3>{item.title}</h3><p>{item.detail}</p><div className="affected">{item.affected_ids.map((id) => <span key={id}>{id}</span>)}</div><Evidence citations={item.citations} /></article>) : <div className="empty-list">No activations yet. Ingest the policy update to exercise Rewind and Butterfly.</div>}</div>
+    <form className="page-card upload-card" onSubmit={ingest} noValidate>
+      <div className="eyebrow">ECHO VAULT</div>
+      <h1>Ingest a postmortem</h1>
+      <fieldset className="form-stack" disabled={busy}>
+        <div className="field-grid upload-metadata">
+          <label>Title<input value={fields.title} onChange={(e) => edit("title", e.target.value)} /></label>
+          <label>Project<input value={fields.project} onChange={(e) => edit("project", e.target.value)} /></label>
+          <label>Team<input value={fields.team} onChange={(e) => edit("team", e.target.value)} /></label>
+          <label>Document date<input type="date" value={fields.date} onChange={(e) => edit("date", e.target.value)} /></label>
+          <label>Service (optional)<input value={fields.service} onChange={(e) => edit("service", e.target.value)} /></label>
+          <label>Environment (optional)<input value={fields.environment} onChange={(e) => edit("environment", e.target.value)} /></label>
+        </div>
+        <label>Postmortem text<textarea value={fields.content} onChange={(e) => edit("content", e.target.value)} /></label>
+        <label>Or choose a plain-text file<input ref={fileInput} type="file" accept=".txt,text/plain" onChange={(e) => {
+          setFile(e.target.files?.[0] ?? null);
+          setError("");
+        }} /></label>
+        {file && <button type="button" className="secondary" onClick={() => {
+          if (fileInput.current) fileInput.current.value = "";
+          setFile(null);
+          setError("");
+        }}>Remove file</button>}
+        <button className="primary">{busy ? "Ingesting…" : "Ingest and analyze"}</button>
+      </fieldset>
+      {error && <p className="error" role="alert">{error}</p>}
+    </form>
+    <div className="activation-list">
+      {latest && <article className="activation">
+        <h2>Last successful ingestion</h2>
+        <p role="status">{latest.document.title} · {latest.document.project} · {latest.document.team} · {latest.document.doc_date.slice(0, 10)}</p>
+        <h3>Extracted premises</h3>
+        {!latest.extracted_premises.length && <p>The server returned no extracted premises.</p>}
+        {latest.extracted_premises.map((premise) => <div className="extraction" key={premise.id}>
+          <strong>{premise.key}</strong> {premise.operator} {String(premise.value)} {premise.unit}
+          {premise.evidence && <Evidence citations={[premise.evidence]} expanded />}
+        </div>)}
+        {!!latest.flagged_new_registry_keys.length && <p>Flagged registry keys: {latest.flagged_new_registry_keys.join(", ")}</p>}
+        <p>{latest.intelligence.length} activation(s) returned for this upload.</p>
+      </article>}
+      {intelligenceError && <p className="error" role="alert">{intelligenceError}</p>}
+      {activations.length ? activations.map((item) => <article className="activation" key={item.id}><div className="activation-top"><span className={`mechanism mechanism-${item.mechanism.toLowerCase()}`}>{item.mechanism}</span><StatusPill verdict={item.verdict} /></div><h3>{item.title}</h3><p>{item.detail}</p><div className="affected">{item.affected_ids.map((id) => <span key={id}>{id}</span>)}</div><Evidence citations={item.citations} /></article>) : !intelligenceError && <div className="empty-list">No activations to display.</div>}
+    </div>
   </section>;
 }
 
 function Replay() {
   const [metrics, setMetrics] = useState<ReplayMetrics | null>(null);
   const [busy, setBusy] = useState(false);
-  async function run() { setBusy(true); try { setMetrics(await api.replay()); } finally { setBusy(false); } }
+  const [error, setError] = useState("");
+  async function run() {
+    setBusy(true);
+    setMetrics(null);
+    setError("");
+    try { setMetrics(await api.replay()); }
+    catch (err) { setError(errorMessage(err, "Could not run the replay.")); }
+    finally { setBusy(false); }
+  }
   const percentages = useMemo(() => metrics ? [{ label: "Precision", value: metrics.precision }, { label: "Recall", value: metrics.recall }, { label: "False-alarm rate", value: metrics.false_alarm_rate }] : [], [metrics]);
   return <section className="page-card">
-    <div className="replay-head"><div><div className="eyebrow">TEMPORAL BACKTEST</div><h1>Replay only what ECHO knew then.</h1><p>Metrics are computed from predictions over labeled fixtures, in known-at order. They are not production claims.</p></div><button className="primary" onClick={run}>{busy ? "Replaying…" : "Run replay"}</button></div>
+    <div className="replay-head"><div><div className="eyebrow">TEMPORAL BACKTEST</div><h1>Replay only what ECHO knew then.</h1><p>Metrics are computed from predictions over labeled fixtures, in known-at order. They are not production claims.</p></div><button className="primary" onClick={run} disabled={busy}>{busy ? "Replaying…" : "Run replay"}</button></div>
+    {error && <p className="error" role="alert">{error}</p>}
     {metrics ? <><div className="metric-grid">{percentages.map((metric) => <div className="metric" key={metric.label}><span>{metric.label}</span><strong>{metric.value == null ? "—" : `${Math.round(metric.value * 100)}%`}</strong></div>)}</div><div className="case-table"><div className="table-row table-head"><span>Case</span><span>Expected warning</span><span>Verdict</span><span>Result</span></div>{metrics.cases.map((item) => <div className="table-row" key={item.id}><strong>{item.id.replaceAll("_", " ")}</strong><span>{item.expected_warning ? "Yes" : "No"}</span><StatusPill verdict={item.verdict} /><span className={item.correct ? "correct" : "incorrect"}>{item.correct ? "Correct" : "Miss"}</span></div>)}</div></> : <div className="replay-empty"><div className="timeline-line" /><p>Run the replay to calculate a real confusion matrix from the current engine.</p></div>}
   </section>;
 }
 
 export default function App() {
   const [tab, setTab] = useState<Tab>("Workspace");
+  const [uploads, setUploads] = useState<IngestResponse[]>([]);
   const tabs: Tab[] = ["Workspace", "Ask ECHO", "Memory", "Replay"];
   return <div className="app-shell">
     <header><a className="brand" href="#"><span className="brand-mark">E</span><span><strong>ECHO</strong><small>ORGANIZATIONAL IMMUNE SYSTEM</small></span></a><nav aria-label="Primary navigation">{tabs.map((item) => <button key={item} className={tab === item ? "active" : ""} onClick={() => setTab(item)}>{item}</button>)}</nav><div className="mode"><i />Local evidence mode</div></header>
-    <main>{tab === "Workspace" && <Workspace />}{tab === "Ask ECHO" && <Ask />}{tab === "Memory" && <Memory />}{tab === "Replay" && <Replay />}</main>
+    <main>
+      <div hidden={tab !== "Workspace"}><Workspace uploads={uploads} /></div>
+      {tab === "Ask ECHO" && <Ask />}
+      <div hidden={tab !== "Memory"}><Memory active={tab === "Memory"} uploads={uploads} onIngest={(result) => setUploads((previous) => [result, ...previous])} /></div>
+      {tab === "Replay" && <Replay />}
+    </main>
     <footer><span>ECHO prototype</span><span>Evidence before confidence · History before hindsight</span></footer>
   </div>;
 }
