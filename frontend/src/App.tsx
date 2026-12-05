@@ -493,6 +493,62 @@ function Memory({ active, uploads, onIngest, profile }: {
   </section>;
 }
 
+function AdaptionReplayPanel() {
+  const [report, setReport] = useState<Awaited<ReturnType<typeof api.adaptionReplay>>>(null);
+  const [busy, setBusy] = useState(true);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    let current = true;
+    api.adaptionReplay().then((result) => { if (current) setReport(result); })
+      .catch((err) => { if (current) setError(errorMessage(err, "Could not load the Adaption evaluation.")); })
+      .finally(() => { if (current) setBusy(false); });
+    return () => { current = false; };
+  }, []);
+  const percent = (value?: number | null) => value == null ? "—" : (value * 100).toFixed(1) + "%";
+  const schema = (value?: { schema_valid_rows: number; examples: number }) =>
+    value ? value.schema_valid_rows + "/" + value.examples : "—";
+  const time = (value?: number | null) => value == null ? "—" : value.toFixed(0) + " ms";
+  return <section className="adaption-replay" aria-labelledby="adaption-title">
+    <h2 id="adaption-title">Adaption extraction evaluation</h2>
+    {busy && <p role="status">Loading the recorded comparison…</p>}
+    {error && <p className="error" role="alert">{error}</p>}
+    {!busy && !error && !report && <p>No recorded Adaption report is available.</p>}
+    {report && <>
+      <p>{report.status === "succeeded" ? "Adaptive Data export verified" : "Adaption status: " + report.status}
+        {report.model && " · " + report.model}</p>
+      {report.validation && <p>{report.validation.original_rows} original · {report.validation.adapted_rows} exported
+        · {report.validation.accepted_rows} accepted · {report.validation.rejected_rows} rejected</p>}
+      {!report.validation && report.observed_dataset_rows != null &&
+        <p>{report.observed_dataset_rows} dataset rows reported. Export validation is pending.</p>}
+      <details><summary>Dataset provenance and validation</summary>
+        <dl><dt>Dataset</dt><dd>{report.dataset_id}</dd><dt>Run</dt><dd>{report.run_id}</dd>
+          {report.holdout_sha256 && <><dt>Holdout SHA-256</dt><dd>{report.holdout_sha256}</dd></>}
+        </dl>
+        <ul>{report.configuration.map((value) => <li key={value}>{value}</li>)}</ul>
+        {report.provider_quality?.score_before != null && report.provider_quality.score_after != null &&
+          <p>Adaption dataset quality score {report.provider_quality.score_before} → {report.provider_quality.score_after} out of 10.</p>}
+        {report.validation && <p>{report.validation.changed_accepted_targets} accepted targets changed.
+          {Object.entries(report.validation.rejection_reasons).map(([reason, count]) => " " + count + " " + reason.replaceAll("_", " ") + ".")}</p>}
+      </details>
+      {(report.baseline || report.enhanced) ? <div className="adaption-table"><table>
+        <caption>Same local model and holdout. Enhanced extraction adds retrieved few-shot examples.</caption>
+        <thead><tr><th scope="col">Metric</th><th scope="col">Original</th><th scope="col">Enhanced</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Critical evidence F1</th><td>{percent(report.baseline?.critical_evidence.f1)}</td><td>{percent(report.enhanced?.critical_evidence.f1)}</td></tr>
+          <tr><th scope="row">Grounded premise F1</th><td>{percent(report.baseline?.canonical_premise.f1)}</td><td>{percent(report.enhanced?.canonical_premise.f1)}</td></tr>
+          <tr><th scope="row">Schema validity</th><td>{schema(report.baseline)}</td><td>{schema(report.enhanced)}</td></tr>
+          <tr><th scope="row">Median response latency</th><td>{time(report.baseline?.median_latency_ms)}</td><td>{time(report.enhanced?.median_latency_ms)}</td></tr>
+        </tbody>
+      </table></div> : <p>Paired holdout results are unavailable.</p>}
+      {report.baseline && report.enhanced && <details><summary>Evidence F1 by mechanism</summary><ul>
+        {Object.entries(report.baseline.evidence_by_mechanism).map(([kind, score]) => <li key={kind}>
+          {kind} {percent(score.f1)} → {percent(report.enhanced?.evidence_by_mechanism[kind]?.f1)}
+        </li>)}
+      </ul></details>}
+    </>}
+  </section>;
+}
+
 function Replay() {
   const [metrics, setMetrics] = useState<ReplayMetrics | null>(null);
   const [busy, setBusy] = useState(false);
@@ -528,6 +584,7 @@ function Replay() {
           <span className={item.correct ? "correct" : "incorrect"}>{item.correct ? "Matched" : "Mismatch"}</span>
         </div>)}</div>
     </> : <div className="replay-empty"><p role="status">{busy ? "Executing the isolated scenarios…" : "Run Replay to see actual outcomes and the cases behind each metric."}</p></div>}
+    <AdaptionReplayPanel />
   </section>;
 }
 

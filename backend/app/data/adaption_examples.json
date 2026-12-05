@@ -1,0 +1,270 @@
+{
+  "schema_version": "echo-extraction-v3",
+  "dataset_id": "4a22533f-69b6-4d52-bcea-9d593a3c7d66",
+  "run_id": "dataset-57fe702c-59c9-4012-9a9f-9c63e1ec6d1a-1796488570778",
+  "reviewed_at": "2026-12-05T16:46:38.558442+00:00",
+  "export_sha256": "8cd394caed8bedff203d07812d1d07cd8a82bcefb97f1aa0d65549149f0d4772",
+  "validation": {
+    "original_rows": 25,
+    "adapted_rows": 25,
+    "accepted_rows": 18,
+    "rejected_rows": 7,
+    "changed_accepted_targets": 0,
+    "normalized_formats": {
+      "normalized_keyed_premises": 3,
+      "removed_json_wrapper": 13
+    },
+    "accepted_by_mechanism": {
+      "antibody": 4,
+      "bridge": 1,
+      "blindspot": 4,
+      "butterfly": 5,
+      "rewind": 4
+    },
+    "rejection_reasons": {
+      "disagrees_with_reviewed_targets": 6,
+      "invalid_extraction_json": 1
+    }
+  },
+  "rejected": [
+    {
+      "export_row": 3,
+      "example_id": "train-04",
+      "reason": "disagrees_with_reviewed_targets"
+    },
+    {
+      "export_row": 7,
+      "example_id": "train-16",
+      "reason": "disagrees_with_reviewed_targets"
+    },
+    {
+      "export_row": 11,
+      "example_id": "train-19",
+      "reason": "disagrees_with_reviewed_targets"
+    },
+    {
+      "export_row": 16,
+      "example_id": "train-17",
+      "reason": "disagrees_with_reviewed_targets"
+    },
+    {
+      "export_row": 17,
+      "example_id": "train-22",
+      "reason": "invalid_extraction_json"
+    },
+    {
+      "export_row": 24,
+      "example_id": "train-09",
+      "reason": "disagrees_with_reviewed_targets"
+    },
+    {
+      "export_row": 25,
+      "example_id": "train-20",
+      "reason": "disagrees_with_reviewed_targets"
+    }
+  ],
+  "examples": [
+    {
+      "row_id": "train-01",
+      "source": "A badge reader replayed an old unlock command and opened the turnstile twice.",
+      "target": {
+        "failure_mechanism": {
+          "text": "A badge reader replayed an old unlock command and opened the turnstile twice.",
+          "evidence_span": "A badge reader replayed an old unlock command and opened the turnstile twice."
+        },
+        "outcome_status": "failure"
+      },
+      "mechanism": "antibody"
+    },
+    {
+      "row_id": "train-02",
+      "source": "The report mentions unlock retries. The team observed no duplicate openings.",
+      "target": {},
+      "mechanism": "antibody"
+    },
+    {
+      "row_id": "train-03",
+      "source": "The team suspects clock drift, but the event log has not been recovered.",
+      "target": {},
+      "mechanism": "antibody"
+    },
+    {
+      "row_id": "train-05",
+      "source": "For the parts catalog, the database now accepts at most 216 connections.",
+      "target": {
+        "premises": [
+          {
+            "key": "db.max_connections",
+            "value": 216,
+            "unit": "connections",
+            "evidence_span": "the database now accepts at most 216 connections"
+          }
+        ]
+      },
+      "mechanism": "antibody"
+    },
+    {
+      "row_id": "train-06",
+      "source": "Purchased managed services are now permitted. The monitoring rollout remains subject to a vendor review.",
+      "target": {
+        "premises": [
+          {
+            "key": "cloud.managed_services_allowed",
+            "value": true,
+            "evidence_span": "Purchased managed services are now permitted."
+          }
+        ],
+        "preconditions": [
+          {
+            "text": "The monitoring rollout remains subject to a vendor review.",
+            "evidence_span": "The monitoring rollout remains subject to a vendor review."
+          }
+        ]
+      },
+      "mechanism": "rewind"
+    },
+    {
+      "row_id": "train-07",
+      "source": "After the renewal, the team approved a monthly spending ceiling of 8700 USD per month.",
+      "target": {
+        "premises": [
+          {
+            "key": "budget.monthly_cap",
+            "value": 8700,
+            "unit": "USD/month",
+            "evidence_span": "the team approved a monthly spending ceiling of 8700 USD per month"
+          }
+        ]
+      },
+      "mechanism": "rewind"
+    },
+    {
+      "row_id": "train-08",
+      "source": "Managed services are prohibited. The team rejected the hosted search proposal.",
+      "target": {
+        "actions": [
+          {
+            "text": "The team rejected the hosted search proposal.",
+            "evidence_span": "The team rejected the hosted search proposal.",
+            "role": "rejected"
+          }
+        ],
+        "premises": [
+          {
+            "key": "cloud.managed_services_allowed",
+            "value": false,
+            "evidence_span": "Managed services are prohibited."
+          }
+        ]
+      },
+      "mechanism": "rewind"
+    },
+    {
+      "row_id": "train-10",
+      "source": "The office supply contract moved to a different vendor.",
+      "target": {},
+      "mechanism": "rewind"
+    },
+    {
+      "row_id": "train-11",
+      "source": "The kiosk rollout depends on the print queue capacity decision.",
+      "target": {
+        "dependencies": [
+          {
+            "text": "The kiosk rollout depends on the print queue capacity decision.",
+            "evidence_span": "The kiosk rollout depends on the print queue capacity decision."
+          }
+        ]
+      },
+      "mechanism": "butterfly"
+    },
+    {
+      "row_id": "train-12",
+      "source": "Stock reconciliation depends on the scan importer. The scan importer depends on the warehouse link.",
+      "target": {
+        "dependencies": [
+          {
+            "text": "Stock reconciliation depends on the scan importer.",
+            "evidence_span": "Stock reconciliation depends on the scan importer."
+          },
+          {
+            "text": "The scan importer depends on the warehouse link.",
+            "evidence_span": "The scan importer depends on the warehouse link."
+          }
+        ]
+      },
+      "mechanism": "butterfly"
+    },
+    {
+      "row_id": "train-13",
+      "source": "Data export and the billing review took place in the same meeting.",
+      "target": {},
+      "mechanism": "butterfly"
+    },
+    {
+      "row_id": "train-14",
+      "source": "The partner API now has a hard rate limit of 1900 requests per minute.",
+      "target": {
+        "premises": [
+          {
+            "key": "api.rate_limit",
+            "value": 1900,
+            "unit": "requests/minute",
+            "evidence_span": "The partner API now has a hard rate limit of 1900 requests per minute."
+          }
+        ]
+      },
+      "mechanism": "butterfly"
+    },
+    {
+      "row_id": "train-15",
+      "source": "A dependency on the backup link is proposed but has not been accepted.",
+      "target": {},
+      "mechanism": "butterfly"
+    },
+    {
+      "row_id": "train-18",
+      "source": "The desk is considering an event ledger but has not tried the approach.",
+      "target": {},
+      "mechanism": "bridge"
+    },
+    {
+      "row_id": "train-21",
+      "source": "Before connecting a payment terminal, a tamper inspection is mandatory.",
+      "target": {
+        "requirements": [
+          {
+            "text": "Before connecting a payment terminal, a tamper inspection is mandatory.",
+            "evidence_span": "Before connecting a payment terminal, a tamper inspection is mandatory."
+          }
+        ]
+      },
+      "mechanism": "blindspot"
+    },
+    {
+      "row_id": "train-23",
+      "source": "The front desk publishes a daily accessibility bulletin.",
+      "target": {},
+      "mechanism": "blindspot"
+    },
+    {
+      "row_id": "train-24",
+      "source": "For cold-chain relocation, a calibration certificate must be documented.",
+      "target": {
+        "requirements": [
+          {
+            "text": "For cold-chain relocation, a calibration certificate must be documented.",
+            "evidence_span": "For cold-chain relocation, a calibration certificate must be documented."
+          }
+        ]
+      },
+      "mechanism": "blindspot"
+    },
+    {
+      "row_id": "train-25",
+      "source": "Reviewers may ask for a floor plan as supporting material.",
+      "target": {},
+      "mechanism": "blindspot"
+    }
+  ]
+}

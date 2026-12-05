@@ -18,6 +18,7 @@ services:
   api:
     build: ./backend
     environment:
+      ADAPTION_API_KEY: ""
       ECHO_DATABASE_URL: postgresql://${ECHO_POSTGRES_USER}:${ECHO_POSTGRES_PASSWORD}@db:5432/${ECHO_POSTGRES_DB}
       ECHO_SEED_DEMO: ${ECHO_SEED_DEMO:-false}
       ECHO_DEMO_ENABLED: ${ECHO_DEMO_ENABLED:-false}

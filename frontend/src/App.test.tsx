@@ -77,6 +77,23 @@ describe("ECHO shell", () => {
     expect(screen.getByRole("button", { name: "Ask ECHO" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Replay" })).toBeInTheDocument();
   });
+
+  it("opens the recorded Adaption comparison independently of Guard Replay", async () => {
+    const original = { examples: 15, schema_valid_rows: 10, critical_evidence: { f1: 0.32 },
+      canonical_premise: { f1: 0.50 }, median_latency_ms: 1200, evidence_by_mechanism: {} };
+    fetchMock.mockResolvedValueOnce(reply({
+      dataset_id: "fixture-dataset", run_id: "fixture-run", status: "succeeded", configuration: ["Fixture mapping"],
+      baseline: original, enhanced: { ...original, schema_valid_rows: 13, critical_evidence: { f1: 0.46 } },
+    }));
+    render(<App />);
+    click("Replay");
+    expect(await screen.findByRole("table", { name: /Same local model and holdout/ })).toBeInTheDocument();
+    expect(screen.getByText("32.0%")).toBeVisible();
+    expect(screen.getByText("46.0%")).toBeVisible();
+    expect(screen.getByText("13/15")).toBeVisible();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(String(fetchMock.mock.calls[0][0])).toContain("/api/replay/adaption");
+  });
 });
 
 describe("Guard verification", () => {

@@ -24,6 +24,7 @@ from .models import (
     now_utc,
 )
 from .replay import run_replay
+from .adaption_examples import replay_report
 from .providers import OpenAICompatibleProvider, build_providers
 from .postgres import PostgresRepository
 from .registry import PREMISE_ALIASES, PREMISE_REGISTRY
@@ -318,4 +319,9 @@ def ask_echo(request: AskRequest, actor: Identity = Depends(identity)) -> AskRes
 @app.post("/api/replay/run", response_model=ReplayMetrics)
 def replay(actor: Identity = Depends(identity)) -> ReplayMetrics:
     return run_replay()
+
+
+@app.get("/api/replay/adaption")
+def adaption_replay(actor: Identity = Depends(identity)):
+    return replay_report()
 

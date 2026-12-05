@@ -173,3 +173,36 @@ export interface MemoryRelationships {
   butterfly_paths: string[][];
 }
 
+export interface AdaptionExtractionMetrics {
+  examples: number;
+  schema_valid_rows: number;
+  fully_grounded_rows: number;
+  median_latency_ms: number | null;
+  cases_with_examples: number;
+  critical_evidence: { f1: number | null };
+  canonical_premise: { f1: number | null };
+  evidence_by_mechanism: Record<string, { f1: number | null }>;
+}
+
+export interface AdaptionReplayReport {
+  dataset_id: string;
+  run_id: string;
+  status: string;
+  observed_dataset_rows?: number | null;
+  provider_quality_status?: string | null;
+  provider_quality?: { score_before?: number | null; score_after?: number | null } | null;
+  model?: string;
+  holdout_sha256?: string;
+  configuration: string[];
+  validation?: {
+    original_rows: number;
+    adapted_rows: number;
+    accepted_rows: number;
+    rejected_rows: number;
+    changed_accepted_targets: number;
+    rejection_reasons: Record<string, number>;
+  };
+  baseline?: AdaptionExtractionMetrics;
+  enhanced?: AdaptionExtractionMetrics;
+}
+

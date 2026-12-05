@@ -1,4 +1,4 @@
-import type { Department, EvaluateRequest, Evaluation, IngestRequest, IngestResponse, IntelligenceItem, MemoryDocument, MemoryRelationships, PremiseAnswer, Profile, ProviderStatus, ReplayMetrics } from "./types";
+import type { AdaptionReplayReport, Department, EvaluateRequest, Evaluation, IngestRequest, IngestResponse, IntelligenceItem, MemoryDocument, MemoryRelationships, PremiseAnswer, Profile, ProviderStatus, ReplayMetrics } from "./types";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:8000";
 
@@ -67,5 +67,6 @@ export const api = {
   }),
   intelligence: () => request<IntelligenceItem[]>("/api/intelligence"),
   replay: () => request<ReplayMetrics>("/api/replay/run", { method: "POST" }),
+  adaptionReplay: () => request<AdaptionReplayReport | null>("/api/replay/adaption"),
 };
 

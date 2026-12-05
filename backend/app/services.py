@@ -8,6 +8,8 @@ from .auth import Identity, LEGACY
 from .evidence import normalize, verified_citation
 from .generation import (EXTRACTION_SCHEMA, Extraction, GeneratedAnswer, Support,
                          canonical_premise, extract, structured, supports_number)
+from .adaption_examples import load_examples
+from .config import get_settings
 from .models import (
     AnswerClaim,
     AskRequest,
@@ -91,10 +93,15 @@ def ingest(store: MemoryStore, request: IngestRequest, providers: ProviderBundle
             ], intelligence=[item for item in store.intelligence if any(c.document_id == doc.id for c in item.citations)],
                 flagged_new_registry_keys=[], mode="llm_cached" if doc.analysis else "deterministic")
     version = f"{EXTRACTION_SCHEMA}:{getattr(providers.llm, 'model', providers.llm_name)}"
+    examples = ()
+    if request.share_with_provider and providers.llm_name != "disabled" and get_settings().adaption_examples_enabled:
+        examples, example_revision = load_examples()
+        if example_revision:
+            version += f":adaption:{example_revision}"
     cached = next((doc.analysis for doc in matches if doc.extraction_version == version and doc.analysis), None)
     analysis = None
     if request.share_with_provider and providers.llm_name != "disabled":
-        analysis = Extraction.model_validate(cached) if cached else extract(providers.llm, request.content)
+        analysis = Extraction.model_validate(cached) if cached else extract(providers.llm, request.content, examples=examples)
     ownership = {"organization_id": actor.organization_id, "department_id": actor.department_id,
                  "owner_user_id": actor.name if actor.organization_id != LEGACY else None} if actor else {}
     document = DocumentRecord(**request.model_dump(), **ownership, content_hash=digest, extraction_version=version if analysis else None,

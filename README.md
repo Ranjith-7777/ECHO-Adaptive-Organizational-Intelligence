@@ -61,6 +61,8 @@ Open [the synthetic Workspace](http://localhost:15181). The [demo API](http://lo
 
 See the [demo guide](docs/INTELLIGENCE_DEMO.md), [judge brief](docs/SUBMISSION.md), and [cloud runbook](deploy/README.md).
 
+For the independent synthetic extraction dataset and approval-gated Adaptive Data workflow, see the [Adaption Labs integration](docs/ADAPTION.md).
+
 ## First vertical slice
 
 1. Orion records a database connection-exhaustion failure and the evidence that supported it.

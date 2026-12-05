@@ -1,0 +1,193 @@
+{
+  "dataset_id": "4a22533f-69b6-4d52-bcea-9d593a3c7d66",
+  "run_id": "dataset-57fe702c-59c9-4012-9a9f-9c63e1ec6d1a-1796488570778",
+  "status": "succeeded",
+  "observed_at": "2026-12-05T16:48:10.186008+00:00",
+  "observed_dataset_rows": 25,
+  "provider_quality_status": "succeeded",
+  "provider_quality": {
+    "grade_before": "C",
+    "grade_after": "C",
+    "score_before": 6.0,
+    "score_after": 6.7,
+    "percentile_after": 15.3,
+    "improvement_percent": 11.7
+  },
+  "configuration": [
+    "Prompt: instruction; context: input; completion: output",
+    "Recipe flags and settled credit consumption are not exposed in the read-only run metadata.",
+    "Available balance observed: 1250 before submission, 1249 now.",
+    "Runtime uses only source-matched, review-approved adapted completions.",
+    "Export text differs from the upload in 0/25 prompt fields and 21/25 completion fields. This includes formatting changes.",
+    "Paired Ollama run: temperature 0, 2,400 maximum output tokens, JSON mode."
+  ],
+  "credit_balance_observations": {
+    "current": 1249.0,
+    "before": 1250.0
+  },
+  "validation": {
+    "original_rows": 25,
+    "adapted_rows": 25,
+    "accepted_rows": 18,
+    "rejected_rows": 7,
+    "changed_accepted_targets": 0,
+    "normalized_formats": {
+      "normalized_keyed_premises": 3,
+      "removed_json_wrapper": 13
+    },
+    "accepted_by_mechanism": {
+      "antibody": 4,
+      "bridge": 1,
+      "blindspot": 4,
+      "butterfly": 5,
+      "rewind": 4
+    },
+    "rejection_reasons": {
+      "disagrees_with_reviewed_targets": 6,
+      "invalid_extraction_json": 1
+    }
+  },
+  "export_sha256": "8cd394caed8bedff203d07812d1d07cd8a82bcefb97f1aa0d65549149f0d4772",
+  "provider_transformations": {
+    "prompt_text_changes": 0,
+    "completion_text_changes": 21
+  },
+  "holdout_sha256": "910e69ae90cc7b38b3cfa8c94bc2b7629eaa5d61de2248bfbd63881fdc3697be",
+  "model": "qwen3:4b-instruct-2507-q4_K_M",
+  "baseline": {
+    "examples": 15,
+    "schema_valid_rows": 15,
+    "fully_grounded_rows": 15,
+    "canonical_valid_rows": 12,
+    "true_abstentions": 1,
+    "negative_rows": 5,
+    "critical_evidence": {
+      "tp": 4,
+      "fp": 14,
+      "fn": 9,
+      "precision": 0.2222222222222222,
+      "recall": 0.3076923076923077,
+      "f1": 0.25806451612903225
+    },
+    "canonical_premise": {
+      "tp": 4,
+      "fp": 11,
+      "fn": 0,
+      "precision": 0.26666666666666666,
+      "recall": 1.0,
+      "f1": 0.42105263157894735
+    },
+    "evidence_by_mechanism": {
+      "antibody": {
+        "tp": 1,
+        "fp": 0,
+        "fn": 1,
+        "precision": 1.0,
+        "recall": 0.5,
+        "f1": 0.6666666666666666
+      },
+      "rewind": {
+        "tp": 2,
+        "fp": 1,
+        "fn": 0,
+        "precision": 0.6666666666666666,
+        "recall": 1.0,
+        "f1": 0.8
+      },
+      "butterfly": {
+        "tp": 1,
+        "fp": 0,
+        "fn": 1,
+        "precision": 1.0,
+        "recall": 0.5,
+        "f1": 0.6666666666666666
+      },
+      "bridge": {
+        "tp": 0,
+        "fp": 9,
+        "fn": 5,
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1": 0.0
+      },
+      "blindspot": {
+        "tp": 0,
+        "fp": 4,
+        "fn": 2,
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1": 0.0
+      }
+    },
+    "median_latency_ms": 2304,
+    "cases_with_examples": 0
+  },
+  "enhanced": {
+    "examples": 15,
+    "schema_valid_rows": 13,
+    "fully_grounded_rows": 13,
+    "canonical_valid_rows": 12,
+    "true_abstentions": 0,
+    "negative_rows": 5,
+    "critical_evidence": {
+      "tp": 6,
+      "fp": 5,
+      "fn": 7,
+      "precision": 0.5454545454545454,
+      "recall": 0.46153846153846156,
+      "f1": 0.5
+    },
+    "canonical_premise": {
+      "tp": 3,
+      "fp": 2,
+      "fn": 1,
+      "precision": 0.6,
+      "recall": 0.75,
+      "f1": 0.6666666666666666
+    },
+    "evidence_by_mechanism": {
+      "antibody": {
+        "tp": 1,
+        "fp": 0,
+        "fn": 1,
+        "precision": 1.0,
+        "recall": 0.5,
+        "f1": 0.6666666666666666
+      },
+      "rewind": {
+        "tp": 1,
+        "fp": 1,
+        "fn": 1,
+        "precision": 0.5,
+        "recall": 0.5,
+        "f1": 0.5
+      },
+      "butterfly": {
+        "tp": 2,
+        "fp": 1,
+        "fn": 0,
+        "precision": 0.6666666666666666,
+        "recall": 1.0,
+        "f1": 0.8
+      },
+      "bridge": {
+        "tp": 0,
+        "fp": 1,
+        "fn": 5,
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1": 0.0
+      },
+      "blindspot": {
+        "tp": 2,
+        "fp": 2,
+        "fn": 0,
+        "precision": 0.5,
+        "recall": 1.0,
+        "f1": 0.6666666666666666
+      }
+    },
+    "median_latency_ms": 2296,
+    "cases_with_examples": 13
+  }
+}
