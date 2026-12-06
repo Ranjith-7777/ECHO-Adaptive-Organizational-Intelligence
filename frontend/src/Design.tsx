@@ -61,6 +61,6 @@ export function Empty({ title, children }: { title: string; children?: ReactNode
     {children && <p>{children}</p>}</div>;
 }
 
-export const percent = (value?: number | null) => value == null ? "—" : `${(value * 100).toFixed(1)}%`;
+export const percent = (value?: number | null, digits = 1) => value == null ? "—" : `${(value * 100).toFixed(digits)}%`;
 export const formatDate = (value?: string) => value
   ? new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(new Date(value)) : "—";

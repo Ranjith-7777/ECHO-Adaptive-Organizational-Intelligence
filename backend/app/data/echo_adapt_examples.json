@@ -1,0 +1,140 @@
+{
+  "predictions_sha256": "68841a461679972d7506d3afc05df75566b72087c5a8d0e68401db63b6d8b847",
+  "split_sha256": "ccd0c205fef18892161300c202e316276b3e9bc63c0ab0cdde5d45a53f21e9e5",
+  "cases": [
+    {
+      "id": "test-00-01-antibody-00",
+      "mechanism": "antibody",
+      "source": "Scope: Copper Morrow Publishing Archives Cooperative, rights clearance, site 2. Record cutoff: 2026-09-26. Fictional exercise.\nProposal review memo\nReviewed entries:\n> During rights clearance, a license worksheet was restored on the day of release; as a result, the editor used a superseded distribution territory.\n> A temporary stop remained in force until reconciliation.",
+      "base": {
+        "output": {
+          "summary": null,
+          "project": null,
+          "team": null,
+          "event_date": null,
+          "date_evidence": null,
+          "problem": null,
+          "root_cause": null,
+          "trigger": null,
+          "operating_context": null,
+          "failure_mechanism": null,
+          "solution_mechanism": null,
+          "outcome": null,
+          "outcome_status": "unknown",
+          "actions": [],
+          "decisions": [],
+          "premises": [],
+          "assumptions": [],
+          "preconditions": [],
+          "dependencies": [],
+          "requirements": []
+        },
+        "matched": 0,
+        "expected": 1,
+        "unsupported": 0
+      },
+      "adapted": {
+        "output": {
+          "failure_mechanism": {
+            "text": "During rights clearance, a license worksheet was restored on the day of release; as a result, the editor used a superseded distribution territory.",
+            "evidence_span": "During rights clearance, a license worksheet was restored on the day of release; as a result, the editor used a superseded distribution territory."
+          }
+        },
+        "matched": 1,
+        "expected": 1,
+        "unsupported": 0
+      }
+    },
+    {
+      "id": "test-00-01-bridge-03",
+      "mechanism": "bridge",
+      "source": "Scope: Copper Morrow Publishing Archives Cooperative, rights clearance, site 2. Record cutoff: 2025-07-15. Fictional exercise.\nPostmortem / evidence log\n- The old shift used license-version cross-check; it reduced incorrect assignments of illustration usage releases during rights clearance.\n- The result depended on an authoritative rights ledger.\n- The receiving team reports that an authoritative rights ledger is available only on the morning shift.",
+      "base": {
+        "output": {
+          "summary": null,
+          "project": null,
+          "team": null,
+          "event_date": null,
+          "date_evidence": "2025-07-15",
+          "problem": null,
+          "root_cause": null,
+          "trigger": null,
+          "operating_context": null,
+          "failure_mechanism": null,
+          "solution_mechanism": null,
+          "outcome": null,
+          "outcome_status": "unknown",
+          "actions": [],
+          "decisions": [],
+          "premises": [],
+          "assumptions": [],
+          "preconditions": [],
+          "dependencies": [],
+          "requirements": []
+        },
+        "matched": 0,
+        "expected": 3,
+        "unsupported": 1
+      },
+      "adapted": {
+        "output": {
+          "solution_mechanism": {
+            "text": "The old shift used license-version cross-check; it reduced incorrect assignments of illustration usage releases during rights clearance.",
+            "evidence_span": "The old shift used license-version cross-check; it reduced incorrect assignments of illustration usage releases during rights clearance."
+          },
+          "preconditions": [
+            {
+              "text": "The result depended on an authoritative rights ledger.",
+              "evidence_span": "The result depended on an authoritative rights ledger."
+            }
+          ],
+          "operating_context": {
+            "text": "The receiving team reports that an authoritative rights ledger is available only on the morning shift.",
+            "evidence_span": "The receiving team reports that an authoritative rights ledger is available only on the morning shift."
+          }
+        },
+        "matched": 3,
+        "expected": 3,
+        "unsupported": 0
+      }
+    },
+    {
+      "id": "test-00-03-negative-10",
+      "mechanism": "negative",
+      "source": "Scope: Copper Morrow Publishing Archives Cooperative, editorial corrections, site 4. Record cutoff: 2026-09-05. Fictional exercise.\nMeeting transcript\nPaz Rook: Two draft estimates for erratum circulation records disagree (143 versus 162 connections); neither estimate is approved.",
+      "base": {
+        "output": {
+          "summary": null,
+          "project": null,
+          "team": null,
+          "event_date": null,
+          "date_evidence": "2026-09-05",
+          "problem": null,
+          "root_cause": null,
+          "trigger": null,
+          "operating_context": null,
+          "failure_mechanism": null,
+          "solution_mechanism": null,
+          "outcome": null,
+          "outcome_status": "unknown",
+          "actions": [],
+          "decisions": [],
+          "premises": [],
+          "assumptions": [],
+          "preconditions": [],
+          "dependencies": [],
+          "requirements": []
+        },
+        "matched": 0,
+        "expected": 0,
+        "unsupported": 1
+      },
+      "adapted": {
+        "output": {},
+        "matched": 0,
+        "expected": 0,
+        "unsupported": 0
+      }
+    }
+  ]
+}

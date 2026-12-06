@@ -1,5 +1,159 @@
 # ECHO-1K supervised fine-tuning experiment
 
+## ECHO-Adapt v1 dashboard experiment
+
+Adaption confirmed that experiment `3845861a-9f43-49ee-8253-cb6c2e381727` succeeded on
+6 December 2026 at 05:17 IST. It used the 1,200-row synthetic raw dataset
+`c4c33034-9eee-4d28-93fc-ec5f66f1d187`. The dashboard model ID is
+`adaption_qwen3_5_2b_echo_1k_66aa58324301_3845861a`. A balance check returned
+1,249 credits, equal to the pre-training balance. The operator reported a
+zero-credit training quote through the free-training voucher.
+
+| Provider result | Verified value |
+| --- | --- |
+| Training | Instruction SFT, completion-only loss, LoRA rank 16, alpha 32 |
+| Schedule | Three epochs, 72 global steps, learning rate 0.00005, cosine decay |
+| Iterations | One of up to three, with a target win rate of 70% |
+| Adaption win rate | 76.95% |
+| Per-step training loss | 0.373993 at step 1, 0.000891 at step 72 |
+| Final provider validation loss | 0.001030 at step 72 |
+| Checkpoint | 44,476,445-byte Zstandard tar archive containing 192 PEFT SafeTensors tensors |
+
+The win rate and validation loss come from Adaption's evaluation. The independent
+comparison uses the committed ECHO-1K test manifest and scores each model on the
+same 60 cases. EGER outcome changes are measured with the separate synthetic Replay
+suite in isolated memory. The experiment remains research-only.
+
+### Frozen extraction results
+
+| Metric | Public Qwen base | ECHO-Adapt v1 |
+| --- | ---: | ---: |
+| Exact evidence precision | 33.33% | 96.43% |
+| Exact evidence recall | 3.57% | 96.43% |
+| Exact evidence F1 | 6.45% | 96.43% |
+| Macro evidence F1 across the five positive mechanisms | 7.49% | 93.33% |
+| Grounded canonical premise F1 | 16.67% | 100% |
+| Valid JSON | 60/60 | 60/60 |
+| Valid ECHO extraction schema | 47/60 | 60/60 |
+| Grounded nonempty outputs | 28/60 | 45/60 |
+| Correct abstentions | 5/15 | 15/15 |
+| Nonempty schema-valid extractions on silent cases | 7/15 | 0/15 |
+| Unsupported claims among checkable claims | 8/59 | 0/93 |
+| Median generation latency per batch of three | 15.29 s | 8.51 s |
+
+The adapter recovered 81 of 84 exact evidence targets. All three missed
+targets were Blindspot cases. Blindspot exact evidence F1 was 66.67%.
+The other four positive mechanisms each reached 100%. The test holds out document
+families and domains, while sharing authoring templates with the synthetic
+training corpus. Exact evidence scores measure extraction against those
+fixtures. The grounding checks do not establish semantic entailment.
+
+### Downstream EGER replay
+
+Deterministic EGER and EGER plus public-base extractions each matched 12 of
+13 expected outcomes. EGER plus adapted extractions matched 11 of 13. All
+three arms emitted the expected mechanism labels, including Bridge in the
+incompatible-solution case. The adapted arm lost the explicit incompatibility
+warning for that Bridge alert. All three arms also returned `VERIFY` for the
+safe-connections case, where the fixture expects `CLEAR`. The extraction gate
+accepted 13 of 16 source outputs from the base model and 14 of 16 from the
+adapted model. Grounded extraction alone was insufficient to preserve the
+applicability warning. Live shadow deployment and promotion remain disabled
+for this checkpoint.
+
+The exported adapter names `togethercomputer/Qwen3.5-2B` without a revision.
+That repository returned HTTP 401 to an anonymous metadata query. The reproducible
+local comparison uses public `Qwen/Qwen3.5-2B` revision
+`15852e8c16360a2fea060d615a32b45270f8a8fc` for both arms, toggling the adapter on
+the same locally loaded weights. Exact equality with the provider's training
+weights could not be established.
+The exported tokenizer and public tokenizer have the same 248,044-entry base
+vocabulary, BPE merge order, and IDs for shared added tokens. The export adds
+seven added tokens and carries a different chat template. Both local arms
+use the public tokenizer and template to isolate the adapter.
+
+The provider JSONL export matched all 1,200 original prompt–completion pairs
+exactly, including multiplicities. All 1,200 original prompts and completions
+were populated. The mean whitespace-delimited lengths were 553.64 and 37.52
+words, respectively. Both enhanced columns had zero populated rows, and the
+dataset-level configured column mapping was null. The run explicitly used
+`original_prompt` and `original_completion`. The evidence points to the dashboard
+summary deriving statistics from unmapped or enhanced columns on this raw
+dataset. Adaption would need to confirm the summary's implementation.
+
+The [recorded run evidence](../backend/app/data/echo_adapt_run.json) contains the
+authenticated results, all exported curve points, and the checkpoint digests.
+The Adaptive Intelligence page displays those curves and the
+[paired benchmark and replay report](../backend/app/data/echo_adapt_comparison.json).
+
+From the repository root, with `zstandard`, `safetensors` and `numpy` installed
+in the Adaption utility environment:
+
+```powershell
+.\.venv\Scripts\python.exe scripts/adaption/echo_adapt_evidence.py --report backend/app/data/echo_adapt_run.json
+```
+
+Add `--figure scripts/adaption/output/echo1k-v1/echo-adapt-training-curves.png`
+with Matplotlib installed to regenerate the presentation image.
+
+With CUDA PyTorch, a Qwen3.5-compatible Transformers release and PEFT, the
+backend Python dependencies, and the pinned public Hugging Face snapshot cached:
+
+```powershell
+$bundle = 'scripts/adaption/output/echo1k-v1'
+python scripts/adaption/echo_adapt_benchmark.py --batch-size 3 --evidence backend/app/data/echo_adapt_run.json --predictions "$bundle/echo-adapt-test-predictions.jsonl" --report "$bundle/echo-adapt-test-report.json"
+```
+
+Review the generated report before publishing it to
+`backend/app/data/echo_adapt_comparison.json`. Chart latency is measured per
+generation batch, and unsupported claims are deterministic citation, value and
+date violations among measurable claims.
+
+## Two-minute hackathon demo
+
+**Opening:** Organizational records contain lessons that are easy to miss in a
+new proposal. EGER decides what to surface using authoritative rules. Adaption
+helps a small extraction model turn source text into structured evidence that
+those rules can evaluate.
+
+Before presenting, sign in to the deployed frontend with an authorized demo
+account and open **Adaptive Intelligence**. Check the AutoScientist success
+indicator, three example options, and Bridge regression. Keep this guide and
+the exported benchmark charts open as a fallback if the network drops.
+
+| Time | Show | Say |
+| --- | --- | --- |
+| 0:00–0:20 | ECHO-Adapt v1 and the comparison chart | “Evidence F1 rose from 6.45% to 96.43% on 60 frozen synthetic cases. Median GPU generation time fell from 15.29 to 8.51 seconds per batch of three.” |
+| 0:20–0:40 | Feedback-to-adaptation lifecycle | “EGER findings can be reviewed by employees and administrators. Our separate Adaptive Data pilot reviewed 25 records and retained 18. AutoScientist trained on 1,200 curated synthetic examples.” |
+| 0:40–1:10 | Recorded extraction outputs → Bridge, then Silent case | “Here are the original outputs from the completed benchmark. The adapter extracted the solution, prerequisite, and operating context on Bridge. It returned an empty object on the unapproved-estimates case.” |
+| 1:10–1:35 | Training curves and Model, run and checkpoint | “Voucher-funded AutoScientist ran three SFT epochs, 72 steps, and rank-16 LoRA. The provider recorded 76.95% win rate and exported the verified adapter.” |
+| 1:35–2:00 | EGER replay and research-only status | “The adapted replay fell from 12/13 to 11/13 when a Bridge alert lost its explicit incompatibility warning. The safety gate blocks promotion. Deterministic EGER remains authoritative.” |
+
+### Judge questions
+
+- **Why adapt a small model?** ECHO needs strict schema fields, exact evidence
+  and calibrated abstention. Fine-tuning improved those outcomes on the frozen
+  synthetic set. The 44.34% latency reduction is measured on the local GPU under
+  the same decoding settings and batch size. It is specific to this workload.
+- **What did Adaptive Data do?** It optimized a separate synthetic pilot.
+  Review accepted 18 of its 25 outputs and rejected seven. The later SFT
+  experiment used 1,200 synthetic prompt–completion pairs. The pilot did not
+  measure the effect of optimizing the SFT corpus.
+- **How independent were the tests?** The 60 frozen cases use held-out domains
+  and document families. Authoring templates are shared with training. Both
+  arms used an identical pinned public Qwen revision and prompt. Equivalence
+  with the provider’s Together base remains unverified.
+- **Did hallucinations disappear?** The adapter had zero unsupported claims
+  out of 93 checkable claims, using citation, value and date checks. Three
+  Blindspot targets were still missed. Semantic correctness and production
+  performance require further evidence.
+- **Is this model serving users or retraining itself?** The deployed dashboard
+  reads recorded evidence through an authenticated endpoint. Production
+  shadow inference is disabled. Any future run requires reviewed data and
+  evaluation, and promotion requires passing the downstream checks.
+
+## Original training plan
+
 ECHO-1K prepares a synthetic instruction SFT experiment for Qwen3-4B-Base. The corpus, runner and model registry live under `scripts/adaption`. Registry decisions are local records. Deployment is a separate application configuration change.
 
 ## Frozen corpus

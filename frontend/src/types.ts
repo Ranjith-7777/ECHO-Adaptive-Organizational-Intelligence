@@ -234,8 +234,71 @@ export interface FeedbackQueue {
     original_prediction: IntelligenceItem; correction: { explanation: string; premise?: FeedbackInput["premise"] }; evidence: Citation[] }[];
 }
 
+export interface AutoScientistTraining {
+  run_id: string;
+  dataset_id: string;
+  model: string;
+  base_model: string;
+  status: string;
+  completed_at: string;
+  observed_at: string;
+  credits_available: number;
+  rows: number;
+  word_counts: Record<"prompt" | "completion", { min: number; mean: number; max: number; empty: number }>;
+  dataset_export?: { exact_original_pairs_match: boolean };
+  global_step: number;
+  best_win_rate: number | null;
+  iterations_completed: number;
+  max_iterations: number;
+  hyperparameters: { lora_r: number; lora_alpha: number; n_epochs: number; learning_rate: number };
+  checkpoint: { format: string; sha256: string; tensor_count: number; training_base: string };
+  history: { step: number; loss?: number; eval_loss?: number; learning_rate?: number; grad_norm?: number }[];
+}
+
+export interface AutoScientistComparison {
+  cases: number;
+  batch_size: number;
+  arms: Record<"base" | "adapted", {
+    critical_evidence: EvidenceScore;
+    canonical_premise: EvidenceScore;
+    raw_schema_valid_rows: number;
+    json_valid_rows: number;
+    fully_grounded_rows: number;
+    false_interventions: number;
+    silent_cases: number;
+    macro_positive_mechanism_f1: number;
+    unsupported_claim_rate: number | null;
+    unsupported_claims: number;
+    measurable_claims: number;
+    true_abstentions: number;
+    negative_rows: number;
+    median_latency_ms: number;
+  }>;
+  eger_replay?: Record<"deterministic" | "base" | "adapted", {
+    total: number;
+    cases: { id: string; correct: boolean; condition_verified: boolean }[];
+    per_mechanism: Record<string, { f1: number | null }>;
+  }>;
+}
+
+interface RecordedOutput {
+  output: Record<string, unknown>;
+  matched: number;
+  expected: number;
+  unsupported: number;
+}
+
 export interface AdaptiveDashboard {
   shadow_available?: boolean;
+  training?: AutoScientistTraining | null;
+  training_comparison?: AutoScientistComparison | null;
+  recorded_extractions?: {
+    id: string;
+    mechanism: string;
+    source: string;
+    base: RecordedOutput;
+    adapted: RecordedOutput;
+  }[];
   feedback: Partial<Record<"pending" | "approved" | "rejected", number>>;
   candidates: { pending: number; approved: number };
   configuration: string;

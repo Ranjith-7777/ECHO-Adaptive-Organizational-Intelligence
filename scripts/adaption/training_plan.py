@@ -11,7 +11,13 @@ from adaptive_data import sdk
 
 
 def inspect(dataset, probe):
-    options = ("Qwen/Qwen3-4B-Base", "Qwen/Qwen3.5-4B", "Qwen/Qwen3.5-2B")
+    options = (
+        "google/gemma-3-4b-it",
+        "Qwen/Qwen3.5-4B",
+        "meta-llama/Llama-3.2-3B-Instruct",
+        "Qwen/Qwen3.5-0.8B",
+        "Qwen/Qwen3-4B-Base",
+    )
     with sdk() as client:
         raw = client.autoscientist.with_raw_response.list_models()
         catalog = raw.parse()
@@ -63,4 +69,6 @@ if __name__ == "__main__":
         with args.output.open("x", encoding="utf-8") as stream:
             json.dump(result, stream, indent=2)
             stream.write("\n")
-    print(json.dumps({key: result[key] for key in ("http_status", "dataset_status", "available_credits", "plans")}, indent=2))
+    print(json.dumps({key: result[key] for key in (
+        "http_status", "dataset_status", "dataset_rows", "available_credits", "catalog", "plans",
+    )}, indent=2))

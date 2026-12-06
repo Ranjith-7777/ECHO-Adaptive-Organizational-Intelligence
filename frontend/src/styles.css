@@ -333,6 +333,31 @@ blockquote { margin: 8px 0 5px; border-left: 2px solid var(--line-strong); paddi
 .model-status article, .adaptive-metric { border: 1px solid var(--line); border-radius: 9px; padding: 10px; background: var(--field); }
 .model-status :is(small, strong, span) { display: block; }
 .model-status span { color: var(--muted); font-size: 11px; }
+.experiment-hero { padding: clamp(18px, 4vw, 34px); border-radius: 15px; background: #112745; color: #f3f8ff; }
+.experiment-hero h2 { margin-block: 14px 4px; color: inherit; font-size: clamp(29px, 5vw, 48px); letter-spacing: -.04em; }
+.experiment-hero p { color: #c6d8ee; margin: 0; }
+.experiment-tags, .experiment-kpis { display: flex; gap: 10px; flex-wrap: wrap; }
+.experiment-tags span { border: 1px solid #6682a4; border-radius: 99px; padding: 4px 10px; font-size: .8rem; }
+.experiment-kpis { margin-top: 21px; gap: 18px 32px; }
+.experiment-kpis div { min-width: 155px; }
+.experiment-kpis strong, .experiment-kpis span { display: block; }
+.experiment-kpis strong { color: #f3ea83; font-size: clamp(24px, 4vw, 34px); }
+.experiment-kpis span { color: #e4edf8; }
+.experiment-bars { display: grid; gap: 12px; margin-block: 14px; }
+.experiment-bar { display: grid; grid-template-columns: minmax(120px, 180px) minmax(60px, 1fr) 78px; gap: 10px; align-items: center; }
+.experiment-bar meter { width: 100%; height: 16px; }
+.experiment-bar.base meter::-webkit-meter-optimum-value { background: var(--muted); }
+.experiment-bar.adapted meter::-webkit-meter-optimum-value { background: var(--green); }
+.experiment-bar strong { text-align: right; }
+.experiment-lifecycle, .experiment-outputs { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); gap: 9px; }
+.experiment-lifecycle { padding: 0; list-style: none; counter-reset: lifecycle; }
+.experiment-lifecycle li { counter-increment: lifecycle; padding: 10px; border: 1px solid var(--line); border-radius: 9px; background: var(--field); }
+.experiment-lifecycle li::before { content: counter(lifecycle) ". "; color: var(--muted); }
+.experiment-lifecycle small { display: block; color: var(--muted); margin-top: 4px; }
+.experiment-source { white-space: pre-wrap; margin: 12px 0; padding: 10px 12px; border-left: 3px solid var(--blue); background: var(--raised); }
+.experiment-outputs article { min-width: 0; }
+.experiment-outputs pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 280px; overflow: auto; padding: 10px; background: var(--field); border: 1px solid var(--line); border-radius: 9px; }
+@media (max-width: 560px) { .experiment-bar { grid-template-columns: 1fr 72px; } .experiment-bar span { grid-column: 1 / -1; } }
 .adaptive-metric h4 { margin-bottom: 4px; }
 .adaptive-bar-row { display: grid; grid-template-columns: minmax(0, 1fr) 48px; gap: 5px; align-items: center; }
 .adaptive-bar-row > span { grid-column: 1/-1; font-size: 11px; color: var(--muted); }

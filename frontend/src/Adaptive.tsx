@@ -3,7 +3,107 @@ import { api } from "./api";
 import { ShadowObservations } from "./Shadow";
 import { Empty, Loading, percent } from "./Design";
 import { FeedbackFlow } from "./Visuals";
-import type { AdaptiveDashboard, FeedbackKind, FeedbackQueue, IntelligenceItem } from "./types";
+import { ExperimentShowcase } from "./ExperimentShowcase";
+import type { AdaptiveDashboard, AutoScientistComparison, AutoScientistTraining, FeedbackKind, FeedbackQueue, IntelligenceItem } from "./types";
+
+const trainingMetrics = [
+  ["loss", "Training loss"], ["eval_loss", "Validation loss"],
+  ["learning_rate", "Learning rate"], ["grad_norm", "Gradient norm"],
+] as const;
+
+function TrainingCurves({ run }: { run: AutoScientistTraining }) {
+  return <div className="analysis-metrics">{trainingMetrics.map(([key, label]) => {
+    const points = run.history.flatMap(row => row[key] == null ? [] : [[row.step, row[key]] as const]);
+    if (!points.length) return null;
+    const maximum = Math.max(...points.map(([, value]) => value)) || 1;
+    const coordinates = points.map(([step, value]) => [
+      8 + 224 * step / Math.max(run.global_step, 1), 64 - 52 * value / maximum,
+    ]);
+    const [step, last] = points[points.length - 1];
+    return <figure className="adaptive-metric" key={key} style={{ margin: 0 }}>
+      <figcaption>{label}</figcaption>
+      <svg role="img" aria-label={label + " by global step"} viewBox="0 0 240 72" width="100%">
+        <path d="M8 12V64H232" stroke="currentColor" opacity=".3" fill="none" />
+        <polyline points={coordinates.map(([x, y]) => x + "," + y).join(" ")}
+          stroke="currentColor" strokeWidth="1.5" fill="none" />
+        {coordinates.map(([x, y], index) => <circle key={index} cx={x} cy={y} r={points.length < 8 ? 2.5 : 0.8} fill="currentColor">
+          <title>{`Step ${points[index][0]}: ${points[index][1]}`}</title>
+        </circle>)}
+      </svg>
+      <small>Step {step} · {last.toPrecision(4)}</small>
+    </figure>;
+  })}</div>;
+}
+
+function AutoScientistPanel({ data }: { data: AdaptiveDashboard }) {
+  const run = data.training;
+  const paired = data.training_comparison;
+  if (!run) return null;
+  const parameters = run.hyperparameters;
+  return <section className="surface analysis-panel" aria-label="AutoScientist experiment">
+    <h3>ECHO-Adapt v1</h3>
+    <p>{run.base_model} · {run.rows.toLocaleString()} synthetic training rows · {run.global_step} steps</p>
+    <p>SFT with LoRA · rank {parameters.lora_r}, alpha {parameters.lora_alpha} · {parameters.n_epochs} epochs ·
+      learning rate {parameters.learning_rate}</p>
+    <p>Adaption win rate {percent(run.best_win_rate)} · {run.iterations_completed}/{run.max_iterations} iterations ·
+      {" "}{run.credits_available.toLocaleString()} credits observed {new Date(run.observed_at).toLocaleDateString()}</p>
+    <p>Training cost: 0 credits, covered by the AutoScientist voucher.</p>
+    <details><summary>Model, run and checkpoint</summary>
+      <p>Model <code>{run.model}</code></p><p>Run <code>{run.run_id}</code></p>
+      <p>Dataset <code>{run.dataset_id}</code></p>
+      <p>{run.checkpoint.format} · {run.checkpoint.tensor_count} tensors</p>
+      <p>SHA-256 <code>{run.checkpoint.sha256}</code></p>
+    </details>
+    <details><summary>Training dataset audit</summary>
+      {run.dataset_export?.exact_original_pairs_match && <p>All exported original pairs matched the frozen upload.</p>}
+      <p>Mean whitespace-delimited length: {run.word_counts.prompt.mean} words per prompt
+        and {run.word_counts.completion.mean} per completion.</p>
+    </details>
+    <h4>Training and validation curves</h4>
+    <TrainingCurves run={run} />
+    <h4>Frozen independent benchmark</h4>
+    {paired ? <div className="adaption-table"><table>
+      <caption>{paired.cases} cases · batch size {paired.batch_size} · public Qwen revision</caption>
+      <thead><tr><th scope="col">Metric</th><th scope="col">Base</th><th scope="col">Adapted</th></tr></thead>
+      <tbody>{([
+        ["Evidence precision", (arm) => percent(arm.critical_evidence.precision, 2)],
+        ["Evidence recall", (arm) => percent(arm.critical_evidence.recall, 2)],
+        ["Evidence F1", (arm) => percent(arm.critical_evidence.f1, 2)],
+        ["Macro F1 across positive mechanisms", (arm) => percent(arm.macro_positive_mechanism_f1)],
+        ["Grounded premise F1", (arm) => percent(arm.canonical_premise.f1)],
+        ["JSON validity", (arm) => percent(arm.json_valid_rows / paired.cases)],
+        ["Valid extraction schema", (arm) => `${arm.raw_schema_valid_rows}/${paired.cases}`],
+        ["Fully grounded rows", (arm) => percent(arm.fully_grounded_rows / paired.cases)],
+        ["Nonempty extractions on silent cases", (arm) => percent(arm.false_interventions / arm.silent_cases)],
+        ["Unsupported claims", (arm) => `${arm.unsupported_claims}/${arm.measurable_claims}`],
+        ["Correct abstentions", (arm) => `${arm.true_abstentions}/${arm.negative_rows}`],
+        ["Median batch latency", (arm) => (arm.median_latency_ms / 1000).toFixed(2) + " s"],
+      ] satisfies [string, (arm: AutoScientistComparison["arms"]["base"]) => string][]).map(([label, value]) =>
+        <tr key={label}><th scope="row">{label}</th><td>{value(paired.arms.base)}</td><td>{value(paired.arms.adapted)}</td></tr>
+      )}</tbody>
+    </table></div> : <p>Awaiting paired benchmark results.</p>}
+    {paired?.eger_replay && <div className="adaption-table"><table>
+      <caption>EGER synthetic replay · mechanism F1</caption>
+      <thead><tr><th scope="col">Mechanism</th><th scope="col">Deterministic</th>
+        <th scope="col">With base</th><th scope="col">With adapted</th></tr></thead>
+      <tbody>{Object.entries(paired.eger_replay.deterministic.per_mechanism).map(([kind, result]) =>
+        <tr key={kind}><th scope="row">{kind}</th><td>{percent(result.f1)}</td>
+          <td>{percent(paired.eger_replay?.base.per_mechanism[kind]?.f1)}</td>
+          <td>{percent(paired.eger_replay?.adapted.per_mechanism[kind]?.f1)}</td></tr>
+      )}<tr><th scope="row">Exact replay outcomes</th>
+        {(["deterministic", "base", "adapted"] as const).map(arm => {
+          const result = paired.eger_replay?.[arm];
+          return <td key={arm}>{result ? `${result.cases.filter(row => row.correct).length}/${result.total}` : "Unavailable"}</td>;
+        })}
+      </tr></tbody>
+    </table>
+      {paired.eger_replay.adapted.cases.some(row => row.id === "incompatible_solution" && !row.condition_verified) &&
+        <p>The adapted arm emitted the Bridge alert without the expected incompatibility warning.</p>}
+    </div>}
+    <p>Promotion gate failed. Production shadow deployment is disabled for this checkpoint. Deterministic EGER is authoritative.</p>
+    <p>Three Blindspot evidence targets were missed. Both comparison arms used the same public Qwen revision. Exact equivalence with Adaption’s Together training checkpoint is unverified.</p>
+  </section>;
+}
 
 const kinds: Record<FeedbackKind, string> = {
   useful: "Useful alert", irrelevant: "Irrelevant alert", incorrect_evidence: "Incorrect evidence",
@@ -130,12 +230,15 @@ export function AdaptiveIntelligence({ standalone = false }: { standalone?: bool
     {error && <p role="alert" className="error">{error}</p>}
     {busy && !data && <Loading label="Loading evaluation and review data…" />}
     {data && <>
+      <ExperimentShowcase data={data} />
       <div className="model-status">
         <article><small>Shipping configuration</small><strong>{data.configuration}</strong><span>{data.model ?? "No generation model"}</span></article>
         <article><small>Model registry</small><strong>{data.promoted_version ?? "No promoted version"}</strong>
           {benchmark?.frozen_candidate_sha256 && <span>Frozen candidate <code>{benchmark.frozen_candidate_sha256.slice(0, 12)}</code></span>}</article>
-        <article><small>AutoScientist training</small><strong>Pending approval</strong><span>Requires a provider quote and explicit spend authorization.</span></article>
+        <article><small>AutoScientist training</small><strong>{data.training?.status ?? "No recorded run"}</strong>
+          {data.training && <span>Adaption evaluation · {percent(data.training.best_win_rate)} win rate</span>}</article>
       </div>
+      <AutoScientistPanel data={data} />
       {benchmark && <section className="surface analysis-panel" aria-label="Independent extraction comparison">
         <div className="section-heading"><div><h3>Independent extraction</h3><p>{benchmark.model} · {benchmark.cases} recorded cases</p></div><span className="tag">Experimental</span></div>
         {!!comparison.length && <>

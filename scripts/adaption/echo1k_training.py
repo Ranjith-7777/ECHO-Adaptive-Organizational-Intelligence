@@ -175,8 +175,11 @@ def main():
                   "launch": lambda: launch(args, details), "status": lambda: status(args, details),
                   "download": lambda: download(args)}[args.command]()
     except (APIStatusError, APIConnectionError) as error:
-        status = getattr(error, "status_code", "connection failure")
-        raise SystemExit(f"Adaption request ended with {status}. Reconcile any attempt file in Adaption before retrying.")
+        response_status = getattr(error, "status_code", "connection failure")
+        raise SystemExit(
+            f"Adaption request ended with {response_status}. "
+            "Reconcile any attempt file in Adaption before retrying."
+        )
     except (ValueError, KeyError, OSError) as error:
         raise SystemExit(str(error))
     print(json.dumps(result, indent=2))

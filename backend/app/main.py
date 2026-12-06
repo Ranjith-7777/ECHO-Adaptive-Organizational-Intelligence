@@ -364,6 +364,25 @@ def adaptive_dashboard(actor: Identity = Depends(identity)):
     benchmark, _ = read_artifact(DATA / "adaptive_benchmark.json")
     connection, _ = read_artifact(DATA / "adaption_connectivity.json")
     versions, _ = read_artifact(DATA / "adaption_versions.json")
+    training, _ = read_artifact(DATA / "echo_adapt_run.json")
+    paired, _ = read_artifact(DATA / "echo_adapt_comparison.json")
+    if (
+        not training
+        or paired.get("run_id") != training.get("run_id")
+        or paired.get("checkpoint_sha256") != training.get("checkpoint", {}).get("sha256")
+        or paired.get("split_sha256") != training.get("test_sha256")
+        or paired.get("split") != "test"
+        or paired.get("cases") != 60
+    ):
+        paired = {}
+    examples, _ = read_artifact(DATA / "echo_adapt_examples.json")
+    recorded = (
+        examples.get("cases", [])
+        if paired
+        and examples.get("split_sha256") == paired.get("split_sha256")
+        and examples.get("predictions_sha256") == paired.get("predictions_sha256")
+        else []
+    )
     with raw_records(write=False) as memory:
         feedback_counts = Counter(row.status for row in feedback.visible_records(memory, actor))
         candidate_counts = {
@@ -375,6 +394,9 @@ def adaptive_dashboard(actor: Identity = Depends(identity)):
     promotion, _ = configured_pack(settings, getattr(providers.llm, "model", None))
     return {
         "benchmark": benchmark or None, "connection": connection or None,
+        "training": training or None,
+        "training_comparison": paired or None,
+        "recorded_extractions": recorded,
         "dataset_versions": versions.get("versions", []),
         "history": [report] if (report := replay_report()) else [],
         "feedback": dict(feedback_counts), "candidates": candidate_counts,
